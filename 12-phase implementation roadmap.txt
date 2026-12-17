@@ -1,0 +1,37 @@
+﻿12-phase implementation roadmap
+
+1. Phase 1 — Environment & Project Foundation
+   Python environment, project folders, FastAPI, React and initial health checks.
+
+2. Phase 2 — Document Ingestion
+   PDF, DOCX, TXT and Excel document upload and extraction.
+
+3. Phase 3 — Chunking & Embeddings
+   Text splitting, metadata, embedding models and comparison.
+
+4. Phase 4 — Vector Database
+   Qdrant setup, vector storage and similarity search.
+
+5. Phase 5 — Basic RAG
+   Retrieval, prompt construction, LLM integration and citations.
+
+6. Phase 6 — Advanced RAG
+   Hybrid search, BM25, reranking and query rewriting.
+
+7. Phase 7 — Agentic RAG
+   LangGraph, routing, retrieval evaluation and corrective workflows.
+
+8. Phase 8 — PostgreSQL & Authentication
+   User management, JWT, roles and permissions.
+
+9. Phase 9 — Enterprise Security
+   Department-level access, document permissions and audit logs.
+
+10. Phase 10 — React Frontend
+    Chat interface, document management and admin dashboard.
+
+11. Phase 11 — Testing & Evaluation
+    RAGAS, retrieval benchmarks, performance and monitoring.
+
+12. Phase 12 — Docker & Deployment
+    Containerization, production configuration and documentation.

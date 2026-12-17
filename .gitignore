@@ -1,0 +1,44 @@
+
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+
+# Environment variables
+.env
+.env.*
+
+# Node
+node_modules/
+dist/
+
+# IDE
+.vscode/
+.idea/
+
+# Logs
+*.log
+
+# OS
+.DS_Store
+Thumbs.db
+
+
+# Local databases
+*.db
+*.sqlite
+*.sqlite3
+
+# Application storage and uploaded documents
+backend/app/storage/
+
+
+# Temporary security test file
+/backend/test.txt
+
+# Outdated insecure graph backup
+/backend/app/agents/routing_graph_backup.py
+# Local datasets and image assets
+/datasets/
+/images/
