@@ -1,23 +1,22 @@
 
 import json
 from pathlib import Path
-from uuid import uuid4
+from uuid import UUID, uuid4
 
 from fastapi import APIRouter, Depends, File, HTTPException, UploadFile
 
 from app.models import User
-from app.api.dependencies import (
-    get_current_user,
-    require_permission,
-)
+from app.api.dependencies import require_permission
 from app.services.document_loader import (
     extract_document,
     SUPPORTED_FORMATS,
 )
 from app.services.chunking import split_document_text
 from app.services.embedding import generate_embeddings
-from app.services.vector_store import store_embeddings
-
+from app.services.vector_store import (
+    store_embeddings,
+    delete_document_embeddings,
+)
 
 router = APIRouter(
     prefix="/api/v1/documents",
@@ -31,6 +30,85 @@ STORAGE_DIR.mkdir(parents=True, exist_ok=True)
 PROCESSED_DIR.mkdir(parents=True, exist_ok=True)
 
 MAX_FILE_SIZE = 10 * 1024 * 1024
+
+
+@router.get("/")
+def list_documents(
+    current_user: User = Depends(
+        require_permission("document:read")
+    ),
+):
+    """List documents accessible to the authenticated user."""
+
+    is_admin = (
+        current_user.role is not None
+        and current_user.role.name == "admin"
+    )
+
+    if not is_admin:
+        if current_user.department_id is None:
+            raise HTTPException(
+                status_code=403,
+                detail="You must belong to a department to view documents.",
+            )
+
+    documents = []
+
+    for processed_path in sorted(PROCESSED_DIR.glob("*.json")):
+        try:
+            data = json.loads(
+                processed_path.read_text(encoding="utf-8")
+            )
+
+            document_id = data.get("document_id")
+            original_filename = data.get("original_filename")
+            metadata = data.get("metadata") or {}
+
+            # Validate document identity.
+            if (
+                not isinstance(document_id, str)
+                or not document_id
+                or processed_path.stem != document_id
+            ):
+                continue
+
+            if not isinstance(original_filename, str):
+                continue
+
+            extension = Path(original_filename).suffix.lower()
+
+            if extension not in SUPPORTED_FORMATS:
+                continue
+
+            department_id = metadata.get("department_id")
+
+            # Department-level access control.
+            if not is_admin:
+                if department_id != current_user.department_id:
+                    continue
+
+            original_path = STORAGE_DIR / f"{document_id}{extension}"
+
+            documents.append({
+                "document_id": document_id,
+                "filename": original_filename,
+                "file_type": extension.lstrip(".").upper(),
+                "department_id": department_id,
+                "department_name": metadata.get("department_name"),
+                "uploaded_by": metadata.get("uploaded_by"),
+                "total_chunks": data.get("total_chunks", 0),
+                "original_exists": original_path.is_file(),
+            })
+
+        except (OSError, json.JSONDecodeError):
+            # Ignore unreadable or corrupted processed records.
+            continue
+
+    return {
+        "success": True,
+        "total_documents": len(documents),
+        "documents": documents,
+    }
 
 
 @router.post("/upload")
@@ -162,3 +240,208 @@ async def upload_document(
 
     finally:
         await file.close()
+
+
+@router.delete("/{document_id}")
+def delete_document(
+    document_id: str,
+    current_user: User = Depends(
+        require_permission("document:delete")
+    ),
+):
+    """Safely delete an authorized document and its Qdrant embeddings."""
+
+    # 1. Validate document UUID.
+    try:
+        parsed_id = UUID(document_id)
+
+        if str(parsed_id) != document_id:
+            raise ValueError("Invalid UUID format.")
+
+    except (ValueError, TypeError, AttributeError):
+        raise HTTPException(
+            status_code=400,
+            detail="Invalid document ID.",
+        )
+
+    # 2. Determine admin access.
+    is_admin = (
+        current_user.role is not None
+        and current_user.role.name == "admin"
+    )
+
+    if not is_admin and current_user.department_id is None:
+        raise HTTPException(
+            status_code=403,
+            detail="You must belong to a department to delete documents.",
+        )
+
+    # 3. Locate the processed document.
+    processed_path = PROCESSED_DIR / f"{document_id}.json"
+
+    if not processed_path.is_file():
+        raise HTTPException(
+            status_code=404,
+            detail="Document not found.",
+        )
+
+    # 4. Read and validate metadata.
+    try:
+        data = json.loads(
+            processed_path.read_text(encoding="utf-8")
+        )
+    except (OSError, json.JSONDecodeError) as exc:
+        raise HTTPException(
+            status_code=500,
+            detail="Could not read document metadata.",
+        ) from exc
+
+    if not isinstance(data, dict):
+        raise HTTPException(
+            status_code=400,
+            detail="Document metadata is invalid.",
+        )
+
+    if data.get("document_id") != document_id:
+        raise HTTPException(
+            status_code=400,
+            detail="Document metadata is invalid.",
+        )
+
+    original_filename = data.get("original_filename")
+    metadata = data.get("metadata")
+
+    if (
+        not isinstance(original_filename, str)
+        or Path(original_filename).name != original_filename
+        or not isinstance(metadata, dict)
+    ):
+        raise HTTPException(
+            status_code=400,
+            detail="Document metadata is invalid.",
+        )
+
+    extension = Path(original_filename).suffix.lower()
+
+    if extension not in SUPPORTED_FORMATS:
+        raise HTTPException(
+            status_code=400,
+            detail="Unsupported document format.",
+        )
+
+    # 5. Enforce department ownership.
+    if not is_admin:
+        if metadata.get("department_id") != current_user.department_id:
+            raise HTTPException(
+                status_code=404,
+                detail="Document not found.",
+            )
+
+    # 6. Prepare private temporary deletion storage.
+    pending_dir = STORAGE_DIR / ".deletion_pending"
+
+    original_path = STORAGE_DIR / f"{document_id}{extension}"
+
+    staged_processed = pending_dir / f"{document_id}.json"
+    staged_original = pending_dir / f"{document_id}{extension}"
+
+    pending_files = [
+        (processed_path, staged_processed),
+        (original_path, staged_original),
+    ]
+
+    staged = []
+
+    # 7. Move files to temporary storage.
+    try:
+        pending_dir.mkdir(parents=True, exist_ok=True)
+
+        for source, destination in pending_files:
+            if destination.exists():
+                raise FileExistsError(
+                    "A pending deletion record already exists."
+                )
+
+            if source.is_file():
+                source.replace(destination)
+                staged.append((source, destination))
+
+    except OSError as exc:
+        restoration_failed = False
+
+        for source, destination in reversed(staged):
+            try:
+                if destination.exists():
+                    destination.replace(source)
+            except OSError:
+                restoration_failed = True
+
+        detail = (
+            "File staging failed and recovery requires attention."
+            if restoration_failed
+            else "Could not stage document files. Original files were preserved."
+        )
+
+        raise HTTPException(
+            status_code=500,
+            detail=detail,
+        ) from exc
+
+    # 8. Delete only this document's Qdrant embeddings.
+    try:
+        vector_result = delete_document_embeddings(
+            document_id,
+            department_id=current_user.department_id,
+            is_admin=is_admin,
+        )
+
+        if (
+            not isinstance(vector_result, dict)
+            or not vector_result.get("success")
+        ):
+            raise RuntimeError("Qdrant deletion was unsuccessful.")
+
+    except Exception as exc:
+        restoration_failed = False
+
+        # Restore staged files if Qdrant deletion fails.
+        for source, destination in reversed(staged):
+            try:
+                if destination.exists():
+                    destination.replace(source)
+            except OSError:
+                restoration_failed = True
+
+        detail = (
+            "Qdrant deletion failed and file recovery requires attention."
+            if restoration_failed
+            else "Qdrant deletion failed. Document files were restored."
+        )
+
+        raise HTTPException(
+            status_code=500,
+            detail=detail,
+        ) from exc
+
+    # 9. Qdrant deletion succeeded. Remove staged files.
+    cleanup_pending = False
+
+    for _, destination in staged:
+        try:
+            if destination.is_file():
+                destination.unlink()
+        except OSError:
+            cleanup_pending = True
+
+    # 10. Return deletion status.
+    return {
+        "success": True,
+        "message": (
+            "Document deleted successfully."
+            if not cleanup_pending
+            else "Document removed from active storage and Qdrant. Temporary cleanup remains pending."
+        ),
+        "document_id": document_id,
+        "vector_status": vector_result.get("status"),
+        "cleanup_pending": cleanup_pending,
+    }

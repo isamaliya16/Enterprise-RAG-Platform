@@ -14,8 +14,8 @@ from qdrant_client.models import (
     Filter,
     FieldCondition,
     MatchValue,
+    FilterSelector,
 )
-
 
 QDRANT_URL = "http://localhost:6333"
 
@@ -445,6 +445,66 @@ def search_hybrid_chunks(
             result["score"] = result["rrf_score"]
 
         return results[:limit]
+
+    finally:
+        client.close()
+
+
+
+def delete_document_embeddings(
+    document_id: str,
+    *,
+    department_id: int | None,
+    is_admin: bool,
+) -> dict:
+    """Delete only the authorized document's Qdrant points."""
+
+    if not isinstance(document_id, str) or not document_id.strip():
+        raise ValueError("A valid document ID is required.")
+
+    if not isinstance(is_admin, bool):
+        raise ValueError("Admin status must be explicitly provided.")
+
+    conditions = [
+        FieldCondition(
+            key="document_id",
+            match=MatchValue(value=document_id),
+        )
+    ]
+
+    if not is_admin:
+        if (
+            not isinstance(department_id, int)
+            or isinstance(department_id, bool)
+            or department_id <= 0
+        ):
+            raise ValueError("A valid department ID is required.")
+
+        conditions.append(
+            FieldCondition(
+                key="department_id",
+                match=MatchValue(value=department_id),
+            )
+        )
+
+    delete_filter = Filter(must=conditions)
+
+    client = get_qdrant_client()
+
+    try:
+        result = client.delete(
+            collection_name=COLLECTION_NAME,
+            points_selector=FilterSelector(
+                filter=delete_filter
+            ),
+            wait=True,
+        )
+
+        return {
+            "success": True,
+            "document_id": document_id,
+            "status": str(result.status),
+        }
 
     finally:
         client.close()

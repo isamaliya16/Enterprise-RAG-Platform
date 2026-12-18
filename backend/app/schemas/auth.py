@@ -47,3 +47,11 @@ class TokenResponse(BaseModel):
     access_token: str
     token_type: str = "bearer"
     expires_in: int
+
+
+class CurrentUserResponse(UserResponse):
+    """Authenticated user profile with access-control information."""
+
+    permissions: list[str] = Field(default_factory=list)
+    department_id: int | None = None
+    department_name: str | None = None

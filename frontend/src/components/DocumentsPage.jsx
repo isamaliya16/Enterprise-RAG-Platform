@@ -1,0 +1,368 @@
+﻿
+import { useCallback, useEffect, useState } from "react";
+import { documentAPI } from "../services/api";
+import "./DocumentsPage.css";
+
+const MAX_FILE_SIZE = 10 * 1024 * 1024;
+const ALLOWED_TYPES = [".pdf", ".docx", ".txt", ".xlsx", ".csv"];
+
+function DocumentsPage({ user, isActive }) {
+  const [documents, setDocuments] = useState([]);
+  const [totalDocuments, setTotalDocuments] = useState(0);
+  const [selectedFile, setSelectedFile] = useState(null);
+  const [loading, setLoading] = useState(false);
+  const [uploading, setUploading] = useState(false);
+  const [deletingId, setDeletingId] = useState(null);
+  const [error, setError] = useState("");
+  const [success, setSuccess] = useState("");
+
+  const permissions = user?.permissions || [];
+  const canUpload = permissions.includes("document:upload");
+  const canDelete = permissions.includes("document:delete");
+
+  const loadDocuments = useCallback(async () => {
+    setLoading(true);
+    setError("");
+
+    try {
+      const result = await documentAPI.list();
+      setDocuments(result.documents || []);
+      setTotalDocuments(result.total_documents || 0);
+    } catch (err) {
+      setError(err.message || "Unable to load documents.");
+      setDocuments([]);
+      setTotalDocuments(0);
+    } finally {
+      setLoading(false);
+    }
+  }, []);
+
+
+useEffect(() => {
+  if (!isActive) return;
+
+  let cancelled = false;
+
+  async function fetchDocuments() {
+    setLoading(true);
+    setError("");
+
+    try {
+      const result = await documentAPI.list();
+
+      if (!cancelled) {
+        setDocuments(result.documents || []);
+        setTotalDocuments(result.total_documents || 0);
+      }
+    } catch (err) {
+      if (!cancelled) {
+        setError(err.message || "Unable to load documents.");
+        setDocuments([]);
+        setTotalDocuments(0);
+      }
+    } finally {
+      if (!cancelled) {
+        setLoading(false);
+      }
+    }
+  }
+
+  fetchDocuments();
+
+  return () => {
+    cancelled = true;
+  };
+}, [isActive]);
+
+
+
+
+  const handleFileChange = (event) => {
+    const file = event.target.files?.[0];
+    setError("");
+    setSuccess("");
+
+    if (!file) {
+      setSelectedFile(null);
+      return;
+    }
+
+    const extension = `.${file.name.split(".").pop().toLowerCase()}`;
+
+    if (!ALLOWED_TYPES.includes(extension)) {
+      setError(
+        "Unsupported file type. Select PDF, DOCX, TXT, XLSX or CSV."
+      );
+      setSelectedFile(null);
+      event.target.value = "";
+      return;
+    }
+
+    if (file.size === 0) {
+      setError("The selected file is empty.");
+      setSelectedFile(null);
+      event.target.value = "";
+      return;
+    }
+
+    if (file.size > MAX_FILE_SIZE) {
+      setError("File size must not exceed 10 MB.");
+      setSelectedFile(null);
+      event.target.value = "";
+      return;
+    }
+
+    setSelectedFile(file);
+  };
+
+  const handleUpload = async () => {
+    if (!selectedFile || !canUpload) return;
+
+    setUploading(true);
+    setError("");
+    setSuccess("");
+
+    try {
+      const result = await documentAPI.upload(selectedFile);
+      setSuccess(result.message || "Document uploaded successfully.");
+      setSelectedFile(null);
+
+      const input = document.getElementById("document-file-input");
+      if (input) input.value = "";
+
+      await loadDocuments();
+    } catch (err) {
+      setError(err.message || "Unable to upload the document.");
+    } finally {
+      setUploading(false);
+    }
+  };
+
+  const handleDelete = async (document) => {
+    if (!canDelete || deletingId) return;
+
+    const confirmed = window.confirm(
+      `Are you sure you want to delete "${document.filename}"? This action cannot be undone.`
+    );
+
+    if (!confirmed) return;
+
+    setDeletingId(document.document_id);
+    setError("");
+    setSuccess("");
+
+    try {
+      const result = await documentAPI.delete(document.document_id);
+      setSuccess(result.message || "Document deletion request completed.");
+      await loadDocuments();
+    } catch (err) {
+      setError(err.message || "Unable to delete the document.");
+    } finally {
+      setDeletingId(null);
+    }
+  };
+
+  return (
+    <section
+      className="documents-page"
+      aria-labelledby="documents-page-title"
+    >
+      <div className="documents-heading">
+        <div>
+          <p className="eyebrow">KNOWLEDGE BASE</p>
+          <h1 id="documents-page-title">Documents</h1>
+          <p>Manage and explore your organization's documents.</p>
+        </div>
+
+        <button
+          type="button"
+          className="documents-refresh"
+          onClick={loadDocuments}
+          disabled={loading}
+          aria-label={loading ? "Refreshing documents" : "Refresh documents"}
+        >
+          {loading ? "Refreshing..." : "Refresh"}
+        </button>
+      </div>
+
+      <div className="document-summary">
+        <div>
+          <span>Total accessible documents</span>
+          <strong>{totalDocuments}</strong>
+        </div>
+
+        <div>
+          <span>Your department</span>
+          <strong>{user?.department_name || "Not assigned"}</strong>
+        </div>
+      </div>
+
+      {canUpload && (
+        <section
+          className="document-upload panel"
+          aria-labelledby="upload-heading"
+        >
+          <div className="panel-heading">
+            <div>
+              <h2 id="upload-heading">Upload a document</h2>
+              <p id="upload-file-help">
+                Supported formats: PDF, DOCX, TXT, XLSX and CSV.
+                Maximum file size: 10 MB.
+              </p>
+            </div>
+          </div>
+
+          <div className="upload-controls">
+            <div>
+              <label htmlFor="document-file-input">
+                Choose a document
+              </label>
+
+              <input
+                id="document-file-input"
+                name="document"
+                type="file"
+                accept=".pdf,.docx,.txt,.xlsx,.csv"
+                onChange={handleFileChange}
+                disabled={uploading}
+                aria-describedby="upload-file-help"
+              />
+            </div>
+
+            <button
+              type="button"
+              className="primary-button"
+              onClick={handleUpload}
+              disabled={!selectedFile || uploading}
+              aria-busy={uploading}
+            >
+              {uploading ? "Uploading..." : "Upload document"}
+            </button>
+          </div>
+
+          {selectedFile && (
+            <p className="selected-file" role="status" aria-live="polite">
+              Selected: {selectedFile.name}
+            </p>
+          )}
+        </section>
+      )}
+
+      {!canUpload && (
+        <p className="permission-note">
+          Your account does not have document upload permission.
+        </p>
+      )}
+
+      {error && (
+        <div className="document-alert error" role="alert">
+          {error}
+        </div>
+      )}
+
+      {success && (
+        <div className="document-alert success" role="status" aria-live="polite">
+          {success}
+        </div>
+      )}
+
+      <section
+        className="document-list panel"
+        aria-labelledby="document-list-heading"
+        aria-busy={loading}
+      >
+        <div className="panel-heading">
+          <div>
+            <h2 id="document-list-heading">Available documents</h2>
+            <p>Documents accessible under your account permissions.</p>
+          </div>
+
+          <span className="document-count">
+            {totalDocuments} documents
+          </span>
+        </div>
+
+        {loading ? (
+          <div className="document-empty" role="status" aria-live="polite">
+            Loading documents...
+          </div>
+        ) : documents.length === 0 ? (
+          <div className="document-empty">
+            <h3>No documents available</h3>
+            <p>
+              Documents accessible to your account will appear here.
+            </p>
+          </div>
+        ) : (
+          <div
+            className="document-table-wrapper"
+            role="region"
+            aria-label="Available documents table"
+            tabIndex={0}
+          >
+            <table className="document-table">
+              <caption className="sr-only">
+                Documents accessible to your account, including file type,
+                department, chunk count, storage status and available actions.
+              </caption>
+
+              <thead>
+                <tr>
+                  <th scope="col">Document</th>
+                  <th scope="col">Type</th>
+                  <th scope="col">Department</th>
+                  <th scope="col">Chunks</th>
+                  <th scope="col">Storage</th>
+                  {canDelete && <th scope="col">Action</th>}
+                </tr>
+              </thead>
+
+              <tbody>
+                {documents.map((document) => (
+                  <tr key={document.document_id}>
+                    <td className="document-name">{document.filename}</td>
+                    <td>{document.file_type}</td>
+                    <td>{document.department_name || "Unassigned"}</td>
+                    <td>{document.total_chunks}</td>
+                    <td>
+                      <span
+                        className={`storage-status ${
+                          document.original_exists ? "available" : "missing"
+                        }`}
+                        aria-label={
+                          document.original_exists
+                            ? "Original file available"
+                            : "Original file missing"
+                        }
+                      >
+                        {document.original_exists ? "Available" : "Missing"}
+                      </span>
+                    </td>
+
+                    {canDelete && (
+                      <td>
+                        <button
+                          type="button"
+                          className="delete-document-button"
+                          onClick={() => handleDelete(document)}
+                          disabled={deletingId !== null}
+                          aria-label={`Delete document ${document.filename}`}
+                        >
+                          {deletingId === document.document_id
+                            ? "Deleting..."
+                            : "Delete"}
+                        </button>
+                      </td>
+                    )}
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </section>
+    </section>
+  );
+}
+
+export default DocumentsPage;

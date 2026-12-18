@@ -3,12 +3,14 @@ from fastapi import APIRouter, Depends, status
 from sqlalchemy.orm import Session
 
 from app.database.connection import get_db
-from app.schemas.auth import RegisterRequest, UserResponse
-from app.services.auth_service import register_user
-
-from app.schemas.auth import RegisterRequest, UserResponse, LoginRequest, TokenResponse
+from app.schemas.auth import (
+    RegisterRequest,
+    UserResponse,
+    LoginRequest,
+    TokenResponse,
+    CurrentUserResponse,
+)
 from app.services.auth_service import register_user, login_user
-
 from app.api.dependencies import get_current_user
 
 router = APIRouter(
@@ -44,15 +46,31 @@ def login(
     )
 
 
-@router.get("/me", response_model=UserResponse)
+@router.get(
+    "/me",
+    response_model=CurrentUserResponse,
+)
 def get_my_profile(
     current_user=Depends(get_current_user),
 ):
+    role = current_user.role
+
+    permissions = (
+        sorted(permission.name for permission in role.permissions)
+        if role is not None
+        else []
+    )
+
+    department = current_user.department
+
     return {
         "id": current_user.id,
         "full_name": current_user.full_name,
         "email": current_user.email,
-        "role": current_user.role.name,
+        "role": role.name if role else None,
         "is_active": current_user.is_active,
         "created_at": current_user.created_at,
+        "permissions": permissions,
+        "department_id": current_user.department_id,
+        "department_name": department.name if department else None,
     }
