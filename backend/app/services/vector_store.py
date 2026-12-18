@@ -1,4 +1,5 @@
 
+import os
 import re
 from uuid import uuid5, NAMESPACE_URL
 
@@ -17,7 +18,7 @@ from qdrant_client.models import (
     FilterSelector,
 )
 
-QDRANT_URL = "http://localhost:6333"
+QDRANT_URL = os.getenv("QDRANT_URL", "http://localhost:6333")
 
 COLLECTION_NAME = "enterprise_documents"
 

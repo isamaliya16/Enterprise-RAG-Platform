@@ -1,0 +1,54 @@
+services:
+  backend:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+
+    container_name: eakip_backend
+
+    restart: unless-stopped
+
+    env_file:
+      - .env.docker
+
+    environment:
+      QDRANT_URL: http://qdrant:6333
+      OLLAMA_BASE_URL: http://host.docker.internal:11434
+      OLLAMA_MODEL: qwen3.5:4b-32k
+      TOKENIZERS_PARALLELISM: "false"
+      HF_HOME: /root/.cache/huggingface
+
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+
+    volumes:
+      - ./backend/app/storage:/app/app/storage
+      - eakip_model_cache:/root/.cache/huggingface
+
+    networks:
+      - eakip_network
+
+  frontend:
+    build:
+      context: ./frontend
+      dockerfile: Dockerfile
+
+    container_name: eakip_frontend
+
+    restart: unless-stopped
+
+    ports:
+      - "127.0.0.1:8080:80"
+
+    depends_on:
+      - backend
+
+    networks:
+      - eakip_network
+
+volumes:
+  eakip_model_cache:
+
+networks:
+  eakip_network:
+    external: true

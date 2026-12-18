@@ -123,7 +123,7 @@ function App() {
   useEffect(() => {
     const controller = new AbortController();
 
-    fetch("http://127.0.0.1:8000/api/v1/health", {
+    fetch("/api/v1/health", {
       signal: controller.signal,
     })
       .then((response) => {
