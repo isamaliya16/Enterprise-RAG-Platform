@@ -19,6 +19,7 @@ from qdrant_client.models import (
 )
 
 QDRANT_URL = os.getenv("QDRANT_URL", "http://localhost:6333")
+QDRANT_API_KEY = os.getenv("QDRANT_API_KEY") or None
 
 COLLECTION_NAME = "enterprise_documents"
 
@@ -68,7 +69,10 @@ def build_department_filter(
 
 
 def get_qdrant_client() -> QdrantClient:
-    return QdrantClient(url=QDRANT_URL)
+    return QdrantClient(
+        url=QDRANT_URL,
+        api_key=QDRANT_API_KEY,
+    )
 
 
 def create_collection() -> dict:
