@@ -1,4 +1,4 @@
-const API_BASE_URL = "/api/v1";
+export const API_BASE_URL = `${import.meta.env.VITE_API_BASE_URL || ""}/api/v1`;
 
 export async function apiRequest(endpoint, options = {}) {
   const token = localStorage.getItem("access_token");
@@ -160,3 +160,4 @@ export const usersAPI = {
       body: JSON.stringify({ new_password: newPassword }),
     }),
 };
+

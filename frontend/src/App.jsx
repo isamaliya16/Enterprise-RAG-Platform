@@ -7,7 +7,7 @@ import DocumentsPage from "./components/DocumentsPage";
 import AdminPage from "./components/AdminPage";
 import HelpPage from "./components/HelpPage";
 
-import { authAPI } from "./services/api";
+import { authAPI, API_BASE_URL } from "./services/api";
 
 import {
   LayoutDashboard,
@@ -144,7 +144,7 @@ function App() {
   useEffect(() => {
     const controller = new AbortController();
 
-    fetch("/api/v1/health", {
+    fetch(`${API_BASE_URL}/health`, {
       signal: controller.signal,
     })
       .then((response) => {
