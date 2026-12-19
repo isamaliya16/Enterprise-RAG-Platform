@@ -7,13 +7,18 @@ from app.api.chat import router as chat_router
 from app.api.documents import router as document_router
 from app.api.users import router as users_router
 from app.api.admin import router as admin_router
-
+from app.database.init_db import initialize_database
 
 app = FastAPI(
     title="Enterprise AI Knowledge Intelligence Platform",
     description="Enterprise AI Knowledge Intelligence Platform",
     version="0.1.0",
 )
+
+
+@app.on_event("startup")
+def startup_event():
+    initialize_database()
 
 # Register API routers
 app.include_router(chat_router)
