@@ -4,7 +4,10 @@ from types import SimpleNamespace
 import pytest
 from fastapi.testclient import TestClient
 
+from unittest.mock import MagicMock
+
 from app.main import app
+from app.database.connection import get_db
 from app.api.dependencies import get_current_user
 from app.api import documents
 
@@ -43,6 +46,7 @@ def client(tmp_path, monkeypatch):
     user = make_user()
 
     app.dependency_overrides[get_current_user] = lambda: user
+    app.dependency_overrides[get_db] = lambda: MagicMock()
 
     with TestClient(app) as test_client:
         yield test_client
@@ -54,14 +58,18 @@ def test_list_documents_returns_only_department_documents(client):
     department_doc = {
         "document_id": "doc-it",
         "original_filename": "policy.txt",
-        "metadata": {"department_id": 2, "department_name": "IT"},
+        "metadata": {
+            "access_level": "department",
+            "department_id": 2,
+            "department_name": "IT",
+        },
         "total_chunks": 3,
     }
 
     other_department_doc = {
         "document_id": "doc-finance",
         "original_filename": "finance.txt",
-        "metadata": {"department_id": 3},
+        "metadata": {"access_level": "department", "department_id": 3},
         "total_chunks": 2,
     }
 
@@ -82,13 +90,40 @@ def test_list_documents_returns_only_department_documents(client):
     assert data["documents"][0]["document_id"] == "doc-it"
 
 
-def test_list_documents_denies_user_without_department(client):
+def test_user_without_department_sees_only_company_wide_documents(client):
+    """Behaviour change: no department no longer blocks company-wide access."""
+    company_doc = {
+        "document_id": "doc-company",
+        "original_filename": "handbook.txt",
+        "metadata": {"access_level": "company"},
+        "total_chunks": 1,
+    }
+    dept_doc = {
+        "document_id": "doc-it",
+        "original_filename": "it.txt",
+        "metadata": {"access_level": "department", "department_id": 2},
+        "total_chunks": 1,
+    }
+    legacy_doc = {
+        "document_id": "doc-legacy",
+        "original_filename": "old.txt",
+        "metadata": {},
+        "total_chunks": 1,
+    }
+
+    for doc in (company_doc, dept_doc, legacy_doc):
+        (documents.PROCESSED_DIR / f"{doc['document_id']}.json").write_text(
+            json.dumps(doc), encoding="utf-8"
+        )
+
     user = make_user(department_id=None)
     app.dependency_overrides[get_current_user] = lambda: user
 
     response = client.get("/api/v1/documents/")
 
-    assert response.status_code == 403
+    assert response.status_code == 200
+    ids = [d["document_id"] for d in response.json()["documents"]]
+    assert ids == ["doc-company"]
 
 
 def test_upload_rejects_unsupported_format(client):

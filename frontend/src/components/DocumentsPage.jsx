@@ -1,6 +1,6 @@
-﻿
+
 import { useCallback, useEffect, useState } from "react";
-import { documentAPI } from "../services/api";
+import { documentAPI, usersAPI } from "../services/api";
 import "./DocumentsPage.css";
 
 const MAX_FILE_SIZE = 10 * 1024 * 1024;
@@ -13,8 +13,15 @@ function DocumentsPage({ user, isActive }) {
   const [loading, setLoading] = useState(false);
   const [uploading, setUploading] = useState(false);
   const [deletingId, setDeletingId] = useState(null);
+  const [changingId, setChangingId] = useState(null);
   const [error, setError] = useState("");
   const [success, setSuccess] = useState("");
+
+  const isAdmin = (user?.role || "").toLowerCase() === "admin";
+
+  const [departments, setDepartments] = useState([]);
+  const [accessLevel, setAccessLevel] = useState("company");
+  const [uploadDepartmentId, setUploadDepartmentId] = useState("");
 
   const permissions = user?.permissions || [];
   const canUpload = permissions.includes("document:upload");
@@ -37,48 +44,41 @@ function DocumentsPage({ user, isActive }) {
     }
   }, []);
 
+  useEffect(() => {
+    if (isActive) {
+      loadDocuments();
+    }
+  }, [isActive, loadDocuments]);
 
-useEffect(() => {
-  if (!isActive) return;
+  useEffect(() => {
+    if (!isActive || !isAdmin) return;
 
-  let cancelled = false;
+    let cancelled = false;
 
-  async function fetchDocuments() {
-    setLoading(true);
-    setError("");
+    async function loadDepartments() {
+      try {
+        const result = await usersAPI.options();
 
-    try {
-      const result = await documentAPI.list();
-
-      if (!cancelled) {
-        setDocuments(result.documents || []);
-        setTotalDocuments(result.total_documents || 0);
-      }
-    } catch (err) {
-      if (!cancelled) {
-        setError(err.message || "Unable to load documents.");
-        setDocuments([]);
-        setTotalDocuments(0);
-      }
-    } finally {
-      if (!cancelled) {
-        setLoading(false);
+        if (!cancelled) {
+          setDepartments(result.departments || []);
+        }
+      } catch (err) {
+        if (!cancelled) {
+          setError("Could not load departments: " + err.message);
+        }
       }
     }
-  }
 
-  fetchDocuments();
+    loadDepartments();
 
-  return () => {
-    cancelled = true;
-  };
-}, [isActive]);
-
-
-
+    return () => {
+      cancelled = true;
+    };
+  }, [isActive, isAdmin]);
 
   const handleFileChange = (event) => {
     const file = event.target.files?.[0];
+
     setError("");
     setSuccess("");
 
@@ -90,9 +90,7 @@ useEffect(() => {
     const extension = `.${file.name.split(".").pop().toLowerCase()}`;
 
     if (!ALLOWED_TYPES.includes(extension)) {
-      setError(
-        "Unsupported file type. Select PDF, DOCX, TXT, XLSX or CSV."
-      );
+      setError("Unsupported file type. Select PDF, DOCX, TXT, XLSX or CSV.");
       setSelectedFile(null);
       event.target.value = "";
       return;
@@ -118,14 +116,33 @@ useEffect(() => {
   const handleUpload = async () => {
     if (!selectedFile || !canUpload) return;
 
+    if (
+      isAdmin &&
+      accessLevel === "department" &&
+      !uploadDepartmentId
+    ) {
+      setError("Select a department for department-specific documents.");
+      return;
+    }
+
     setUploading(true);
     setError("");
     setSuccess("");
 
     try {
-      const result = await documentAPI.upload(selectedFile);
+      const result = await documentAPI.upload(
+        selectedFile,
+        isAdmin ? accessLevel : "department",
+        isAdmin && accessLevel === "department"
+          ? uploadDepartmentId
+          : null
+      );
+
       setSuccess(result.message || "Document uploaded successfully.");
       setSelectedFile(null);
+
+      setAccessLevel("company");
+      setUploadDepartmentId("");
 
       const input = document.getElementById("document-file-input");
       if (input) input.value = "";
@@ -138,8 +155,38 @@ useEffect(() => {
     }
   };
 
+  const handleAccessChange = async (document, value) => {
+    if (!isAdmin || !value || changingId !== null) return;
+
+    setChangingId(document.document_id);
+    setError("");
+    setSuccess("");
+
+    try {
+      if (value === "company") {
+        await documentAPI.changeAccess(
+          document.document_id,
+          "company"
+        );
+      } else if (value.startsWith("dept:")) {
+        await documentAPI.changeAccess(
+          document.document_id,
+          "department",
+          Number(value.replace("dept:", ""))
+        );
+      }
+
+      setSuccess(`Access updated for "${document.filename}".`);
+      await loadDocuments();
+    } catch (err) {
+      setError(err.message || "Unable to change document access.");
+    } finally {
+      setChangingId(null);
+    }
+  };
+
   const handleDelete = async (document) => {
-    if (!canDelete || deletingId) return;
+    if (!canDelete || deletingId !== null) return;
 
     const confirmed = window.confirm(
       `Are you sure you want to delete "${document.filename}"? This action cannot be undone.`
@@ -153,7 +200,11 @@ useEffect(() => {
 
     try {
       const result = await documentAPI.delete(document.document_id);
-      setSuccess(result.message || "Document deletion request completed.");
+
+      setSuccess(
+        result.message || "Document deletion request completed."
+      );
+
       await loadDocuments();
     } catch (err) {
       setError(err.message || "Unable to delete the document.");
@@ -161,6 +212,8 @@ useEffect(() => {
       setDeletingId(null);
     }
   };
+
+  if (!isActive) return null;
 
   return (
     <section
@@ -192,8 +245,12 @@ useEffect(() => {
         </div>
 
         <div>
-          <span>Your department</span>
-          <strong>{user?.department_name || "Not assigned"}</strong>
+          <span>{isAdmin ? "Your access" : "Your department"}</span>
+          <strong>
+            {isAdmin
+              ? "All documents (Administrator)"
+              : user?.department_name || "Company-wide only"}
+          </strong>
         </div>
       </div>
 
@@ -211,6 +268,69 @@ useEffect(() => {
               </p>
             </div>
           </div>
+
+          {isAdmin ? (
+            <fieldset className="access-fieldset">
+              <legend>Who can access this document?</legend>
+
+              <label className="access-option">
+                <input
+                  type="radio"
+                  name="access-level"
+                  value="company"
+                  checked={accessLevel === "company"}
+                  onChange={() => setAccessLevel("company")}
+                  disabled={uploading}
+                />
+                <span>
+                  <strong>Company-wide</strong>
+                  <small>All authorized employees can search and read it.</small>
+                </span>
+              </label>
+
+              <label className="access-option">
+                <input
+                  type="radio"
+                  name="access-level"
+                  value="department"
+                  checked={accessLevel === "department"}
+                  onChange={() => setAccessLevel("department")}
+                  disabled={uploading}
+                />
+                <span>
+                  <strong>Department-specific</strong>
+                  <small>Only the selected department and Admins.</small>
+                </span>
+              </label>
+
+              {accessLevel === "department" && (
+                <div className="access-department">
+                  <label htmlFor="upload-department">Department</label>
+                  <select
+                    id="upload-department"
+                    value={uploadDepartmentId}
+                    onChange={(event) =>
+                      setUploadDepartmentId(event.target.value)
+                    }
+                    disabled={uploading}
+                  >
+                    <option value="">Select a department</option>
+                    {departments.map((department) => (
+                      <option key={department.id} value={department.id}>
+                        {department.name}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              )}
+            </fieldset>
+          ) : (
+            <p className="upload-scope-note">
+              {user?.department_name
+                ? `Documents you upload are available to the ${user.department_name} department.`
+                : "You need a department assignment to upload documents. Contact an administrator."}
+            </p>
+          )}
 
           <div className="upload-controls">
             <div>
@@ -283,15 +403,13 @@ useEffect(() => {
         </div>
 
         {loading ? (
-          <div className="document-empty" role="status" aria-live="polite">
+          <div className="document-empty" role="status">
             Loading documents...
           </div>
         ) : documents.length === 0 ? (
           <div className="document-empty">
             <h3>No documents available</h3>
-            <p>
-              Documents accessible to your account will appear here.
-            </p>
+            <p>Documents accessible to your account will appear here.</p>
           </div>
         ) : (
           <div
@@ -303,14 +421,14 @@ useEffect(() => {
             <table className="document-table">
               <caption className="sr-only">
                 Documents accessible to your account, including file type,
-                department, chunk count, storage status and available actions.
+                access level, chunk count, storage status and available actions.
               </caption>
 
               <thead>
                 <tr>
                   <th scope="col">Document</th>
                   <th scope="col">Type</th>
-                  <th scope="col">Department</th>
+                  <th scope="col">Access</th>
                   <th scope="col">Chunks</th>
                   <th scope="col">Storage</th>
                   {canDelete && <th scope="col">Action</th>}
@@ -322,8 +440,61 @@ useEffect(() => {
                   <tr key={document.document_id}>
                     <td className="document-name">{document.filename}</td>
                     <td>{document.file_type}</td>
-                    <td>{document.department_name || "Unassigned"}</td>
+
+                    <td>
+                      {isAdmin ? (
+                        <select
+                          className="access-select"
+                          aria-label={`Access level for ${document.filename}`}
+                          value={
+                            document.access_scope === "company"
+                              ? "company"
+                              : document.access_scope === "department" &&
+                                  document.department_id
+                                ? `dept:${document.department_id}`
+                                : "legacy"
+                          }
+                          onChange={(event) =>
+                            handleAccessChange(document, event.target.value)
+                          }
+                          disabled={changingId !== null}
+                        >
+                          {(!document.access_scope ||
+                            !["company", "department"].includes(document.access_scope)) && (
+                            <option value="legacy" disabled>
+                              Not set (admin only)
+                            </option>
+                          )}
+
+                          <option value="company">Company-wide</option>
+
+                          {departments.map((department) => (
+                            <option
+                              key={department.id}
+                              value={`dept:${department.id}`}
+                            >
+                              {department.name}
+                            </option>
+                          ))}
+                        </select>
+                      ) : document.access_scope === "company" ? (
+                        <span className="access-badge company">
+                          Company-wide
+                        </span>
+                      ) : document.access_scope === "department" ? (
+                        <span className="access-badge department">
+                          {document.department_name || "Department"}
+                        </span>
+                      ) : (
+                        <span className="access-badge restricted">
+                          Restricted
+                        </span>
+                      )}
+                    
+                    </td>
+
                     <td>{document.total_chunks}</td>
+
                     <td>
                       <span
                         className={`storage-status ${

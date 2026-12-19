@@ -67,9 +67,17 @@ export const chatAPI = {
 export const documentAPI = {
   list: () => apiRequest("/documents/"),
 
-  upload: (file) => {
+  // options: { accessLevel: "company" | "department", departmentId }
+  // Only sent when provided; the server enforces what each role may choose.
+  upload: (file, accessScope = "department", departmentId = null) => {
     const formData = new FormData();
+
     formData.append("file", file);
+    formData.append("access_scope", accessScope);
+
+    if (departmentId !== null && departmentId !== "") {
+      formData.append("department_id", String(departmentId));
+    }
 
     return apiRequest("/documents/upload", {
       method: "POST",
@@ -80,5 +88,75 @@ export const documentAPI = {
   delete: (documentId) =>
     apiRequest(`/documents/${encodeURIComponent(documentId)}`, {
       method: "DELETE",
+    }),
+
+  // Admin only
+  changeAccess: (documentId, accessLevel, departmentId = null) =>
+    apiRequest(`/documents/${encodeURIComponent(documentId)}/access`, {
+      method: "PATCH",
+      body: JSON.stringify({
+        access_level: accessLevel,
+        department_id: departmentId,
+      }),
+    }),
+};
+
+export const adminAPI = {
+  overview: () => apiRequest("/admin/overview"),
+
+  departments: () => apiRequest("/admin/departments"),
+  createDepartment: (data) =>
+    apiRequest("/admin/departments", {
+      method: "POST",
+      body: JSON.stringify(data),
+    }),
+  updateDepartment: (id, data) =>
+    apiRequest(`/admin/departments/${id}`, {
+      method: "PATCH",
+      body: JSON.stringify(data),
+    }),
+  deleteDepartment: (id) =>
+    apiRequest(`/admin/departments/${id}`, { method: "DELETE" }),
+
+  roles: () => apiRequest("/admin/roles"),
+  setRolePermissions: (roleId, permissionIds) =>
+    apiRequest(`/admin/roles/${roleId}/permissions`, {
+      method: "PUT",
+      body: JSON.stringify({ permission_ids: permissionIds }),
+    }),
+
+  auditLogs: ({ limit = 25, offset = 0, action = "", search = "" } = {}) => {
+    const params = new URLSearchParams({ limit, offset });
+    if (action) params.set("action", action);
+    if (search) params.set("search", search);
+    return apiRequest(`/admin/audit-logs?${params.toString()}`);
+  },
+};
+
+export const supportAPI = {
+  contacts: () => apiRequest("/support/contacts"),
+  report: (category, message) =>
+    apiRequest("/support/report", {
+      method: "POST",
+      body: JSON.stringify({ category, message }),
+    }),
+};
+
+
+export const usersAPI = {
+  list: () => apiRequest("/users/"),
+
+  options: () => apiRequest("/users/options"),
+
+  update: (userId, userData) =>
+    apiRequest(`/users/${userId}`, {
+      method: "PATCH",
+      body: JSON.stringify(userData),
+    }),
+
+  resetPassword: (userId, newPassword) =>
+    apiRequest(`/users/${userId}/reset-password`, {
+      method: "POST",
+      body: JSON.stringify({ new_password: newPassword }),
     }),
 };

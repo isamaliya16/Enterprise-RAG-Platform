@@ -29,33 +29,42 @@ def build_department_filter(
     department_id: int | None,
     is_admin: bool,
 ) -> Filter | None:
-    """Return the access filter for the authenticated user's department."""
+    """
+    Admin can access all documents.
+    Employees can access:
+    1. Company-wide documents.
+    2. Documents belonging to their department.
+    """
 
     if not isinstance(is_admin, bool):
         raise ValueError("Admin status must be explicitly provided.")
 
-    if is_admin is True:
+    if is_admin:
         return None
 
-    if (
-        not isinstance(department_id, int)
-        or isinstance(department_id, bool)
-        or department_id <= 0
-    ):
-        raise ValueError(
-            "A valid department ID is required for document retrieval."
+    conditions = [
+        FieldCondition(
+            key="access_scope",
+            match=MatchValue(value="company"),
         )
+    ]
 
-    return Filter(
-        must=[
+    if department_id is not None:
+        if (
+            not isinstance(department_id, int)
+            or isinstance(department_id, bool)
+            or department_id <= 0
+        ):
+            raise ValueError("Invalid department ID.")
+
+        conditions.append(
             FieldCondition(
                 key="department_id",
                 match=MatchValue(value=department_id),
             )
-        ]
-    )
+        )
 
-
+    return Filter(should=conditions)
 
 
 def get_qdrant_client() -> QdrantClient:
@@ -158,6 +167,8 @@ def store_embeddings(embedded_chunks: list[dict]) -> dict:
             "department_id": metadata.get("department_id"),
             "department_name": metadata.get("department_name"),
             "uploaded_by": metadata.get("uploaded_by"),
+        
+            "access_scope": metadata.get("access_scope", "department"),
         }
 
         points.append(

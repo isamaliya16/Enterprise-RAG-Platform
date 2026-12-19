@@ -1,9 +1,11 @@
 
 import { useEffect, useRef, useState } from "react";
-
+import UsersPage from "./components/UsersPage";
 import AuthPage from "./components/AuthPage";
 import ChatPage from "./components/ChatPage";
 import DocumentsPage from "./components/DocumentsPage";
+import AdminPage from "./components/AdminPage";
+import HelpPage from "./components/HelpPage";
 
 import { authAPI } from "./services/api";
 
@@ -20,7 +22,9 @@ import {
   LogOut,
   ChevronDown,
   ChevronUp,
+  Users,
 } from "lucide-react";
+
 
 import "./App.css";
 
@@ -40,6 +44,11 @@ const navigation = [
     id: "documents",
     icon: FileText,
     label: "Documents",
+  },
+  {
+    id: "users",
+    icon: Users,
+    label: "User Management",
   },
   {
     id: "admin",
@@ -70,15 +79,27 @@ function App() {
 
   const canDeleteDocuments = permissions.includes("document:delete");
 
-  const canAccessAdministration = [
-    "user:manage",
-    "role:manage",
-    "department:manage",
-    "audit:read",
-  ].some((permission) => permissions.includes(permission));
+  const canManageUsers = permissions.includes("user:manage");
+
+  const isAdmin = (user?.role || "").toLowerCase() === "admin";
+
+  // The Administration panel is for global administrators only; the
+  // backend enforces the same rule on every /admin endpoint.
+  const canAccessAdministration =
+    isAdmin &&
+    [
+      "user:manage",
+      "role:manage",
+      "department:manage",
+      "audit:read",
+    ].some((permission) => permissions.includes(permission));
 
   // Show only permitted navigation items
   const visibleNavigation = navigation.filter((item) => {
+    if (item.id === "users") {
+      return canManageUsers;
+    }
+
     if (item.id === "admin") {
       return canAccessAdministration;
     }
@@ -197,9 +218,10 @@ function App() {
   };
 
   // Current navigation item
-  const activeItem = visibleNavigation.find(
-    (item) => item.id === activePage
-  );
+  const activeItem =
+    activePage === "help"
+      ? { id: "help", label: "Help Center" }
+      : visibleNavigation.find((item) => item.id === activePage);
 
   // Authentication loading screen
   if (authLoading) {
@@ -261,15 +283,26 @@ function App() {
         {/* Sidebar bottom */}
         <div className="sidebar-bottom">
           {/* Help card */}
-          <div className="help-card">
+          <button
+            type="button"
+            className={`help-card help-card-button ${
+              activePage === "help" ? "active" : ""
+            }`}
+            aria-current={activePage === "help" ? "page" : undefined}
+            onClick={() => {
+              setActivePage("help");
+              setProfileOpen(false);
+            }}
+          >
             <div className="help-icon">?</div>
 
             <strong>Need assistance?</strong>
 
             <p>
-              Platform support and help resources.
+              Open the Help Center: guides, troubleshooting and
+              contacting an administrator.
             </p>
-          </div>
+          </button>
 
           {/* User profile menu */}
           <div className="profile-menu-wrap">
@@ -474,7 +507,7 @@ function App() {
                   </strong>
 
                   <p>
-                    Department-based document access
+                    Company-wide and department document access
                   </p>
                 </article>
 
@@ -614,7 +647,9 @@ function App() {
                         <strong>Upload documents</strong>
 
                         <small>
-                          Add documents to your department
+                          {isAdmin
+                            ? "Add company-wide or department documents"
+                            : "Add documents to your department"}
                         </small>
                       </span>
 
@@ -773,40 +808,29 @@ function App() {
                 isActive={activePage === "documents"}
               />
             )}
+          {/* User Management */}
+          {activePage === "users" && canManageUsers && (
+            <UsersPage
+              isActive={activePage === "users"}
+              currentUser={user}
+            />
+          )}
 
-          {/* Administration placeholder */}
-          {activePage === "admin" &&
-            canAccessAdministration && (
-              <section className="placeholder-page">
-                <div className="placeholder-icon">
-                  {activeItem && (
-                    <activeItem.icon
-                      size={28}
-                      strokeWidth={1.8}
-                    />
-                  )}
-                </div>
+          {/* Administration */}
+          {activePage === "admin" && canAccessAdministration && (
+            <AdminPage
+              currentUser={user}
+              isActive={activePage === "admin"}
+            />
+          )}
 
-                <p className="eyebrow">
-                  WORKSPACE MODULE
-                </p>
-
-                <h1>Administration</h1>
-
-                <p>
-                  This module will be implemented and
-                  connected to the backend in the upcoming
-                  frontend steps.
-                </p>
-
-                <button
-                  className="primary-button"
-                  onClick={() => setActivePage("dashboard")}
-                >
-                  Back to dashboard
-                </button>
-              </section>
-            )}
+          {/* Help Center */}
+          {activePage === "help" && (
+            <HelpPage
+              user={user}
+              isActive={activePage === "help"}
+            />
+          )}
 
           {/* Footer */}
           <footer className="footer">

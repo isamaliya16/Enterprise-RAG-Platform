@@ -74,3 +74,21 @@ def require_permission(permission_name: str):
         return current_user
 
     return permission_checker
+
+
+
+def require_admin(
+    current_user: User = Depends(get_current_user),
+) -> User:
+    """Allow access only to active global administrators."""
+
+    if (
+        current_user.role is None
+        or current_user.role.name.lower() != "admin"
+    ):
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Administrator access required.",
+        )
+
+    return current_user

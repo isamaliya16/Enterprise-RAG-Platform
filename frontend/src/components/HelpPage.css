@@ -1,0 +1,141 @@
+.help-page {
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+  max-width: 900px;
+}
+
+.help-heading h1 {
+  margin: 6px 0;
+  color: #243b53;
+  font-size: 28px;
+}
+
+.help-heading p:not(.eyebrow) {
+  margin: 0;
+  color: #718096;
+  font-size: 14px;
+}
+
+.help-section {
+  padding: 20px 22px;
+  border: 1px solid #e7edf3;
+  border-radius: 12px;
+  background: #fff;
+  color: #4a5f73;
+  font-size: 14px;
+  line-height: 1.65;
+}
+
+.help-section h2 {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  margin: 0 0 10px;
+  color: #304a62;
+  font-size: 17px;
+}
+
+.help-section ol,
+.help-section ul {
+  margin: 0;
+  padding-left: 22px;
+}
+
+.help-section li {
+  margin-bottom: 6px;
+}
+
+.faq-list details {
+  padding: 10px 0;
+  border-top: 1px solid #edf1f5;
+}
+
+.faq-list summary {
+  color: #243b53;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.faq-list p {
+  margin: 8px 0 0;
+}
+
+.help-contact-grid {
+  display: grid;
+  grid-template-columns: 1fr 1.3fr;
+  gap: 24px;
+}
+
+.help-contact-grid h3 {
+  margin: 0 0 8px;
+  color: #304a62;
+  font-size: 15px;
+}
+
+.contact-list {
+  list-style: none;
+  padding: 0 !important;
+}
+
+.contact-list li {
+  display: flex;
+  flex-direction: column;
+}
+
+.contact-list a {
+  color: #3579a9;
+}
+
+.help-muted {
+  color: #8998a7;
+  font-size: 12px;
+}
+
+.help-form {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.help-form label {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  color: #355872;
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.help-form select,
+.help-form textarea {
+  padding: 9px 11px;
+  border: 1px solid #dce5ed;
+  border-radius: 8px;
+  font: inherit;
+  font-weight: 400;
+}
+
+.help-submit {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  align-self: flex-start;
+}
+
+.help-submit:disabled {
+  opacity: 0.55;
+}
+
+.help-alert {
+  padding: 9px 12px;
+  border-radius: 8px;
+  font-size: 13px;
+}
+
+.help-alert.error { background: #fdeceb; color: #a63d2f; }
+.help-alert.success { background: #eaf7ef; color: #28724a; }
+
+@media (max-width: 800px) {
+  .help-contact-grid { grid-template-columns: 1fr; }
+}

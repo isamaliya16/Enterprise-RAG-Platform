@@ -132,15 +132,6 @@ def select_route(
 def document_search_node(state: RoutingState) -> dict:
     print("Document Search Agent: Starting Corrective RAG.")
 
-    # Never allow non-admin users without a department.
-    if not state["is_admin"] and (
-        state["department_id"] is None
-        or state["department_id"] <= 0
-    ):
-        raise PermissionError(
-            "You must be assigned to a department "
-            "to use document search."
-        )
 
     result = run_corrective_rag(
         question=state["standalone_question"],

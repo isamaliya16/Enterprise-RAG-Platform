@@ -26,12 +26,6 @@ def answer_question(
     if limit <= 0:
         raise ValueError("Limit must be greater than zero.")
 
-    if not is_admin and (
-        department_id is None or department_id <= 0
-    ):
-        raise ValueError(
-            "A valid department ID is required for document retrieval."
-        )
 
     # 1. Rewrite question.
     rewritten_query = rewrite_query(question)

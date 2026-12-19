@@ -1,12 +1,21 @@
-
 import json
 from pathlib import Path
 from uuid import UUID, uuid4
 
-from fastapi import APIRouter, Depends, File, HTTPException, UploadFile
+from fastapi import (
+    APIRouter,
+    Depends,
+    File,
+    Form,
+    HTTPException,
+    UploadFile,
+)
+from sqlalchemy.orm import Session
 
-from app.models import User
+from app.database.connection import get_db
+from app.models import User, Department
 from app.api.dependencies import require_permission
+
 from app.services.document_loader import (
     extract_document,
     SUPPORTED_FORMATS,
@@ -38,19 +47,10 @@ def list_documents(
         require_permission("document:read")
     ),
 ):
-    """List documents accessible to the authenticated user."""
-
     is_admin = (
         current_user.role is not None
-        and current_user.role.name == "admin"
+        and current_user.role.name.lower() == "admin"
     )
-
-    if not is_admin:
-        if current_user.department_id is None:
-            raise HTTPException(
-                status_code=403,
-                detail="You must belong to a department to view documents.",
-            )
 
     documents = []
 
@@ -64,7 +64,6 @@ def list_documents(
             original_filename = data.get("original_filename")
             metadata = data.get("metadata") or {}
 
-            # Validate document identity.
             if (
                 not isinstance(document_id, str)
                 or not document_id
@@ -80,11 +79,21 @@ def list_documents(
             if extension not in SUPPORTED_FORMATS:
                 continue
 
+            access_scope = metadata.get("access_scope")
             department_id = metadata.get("department_id")
 
-            # Department-level access control.
             if not is_admin:
-                if department_id != current_user.department_id:
+                is_company_document = access_scope == "company"
+
+                is_department_document = (
+                    current_user.department_id is not None
+                    and department_id == current_user.department_id
+                )
+
+                if not (
+                    is_company_document
+                    or is_department_document
+                ):
                     continue
 
             original_path = STORAGE_DIR / f"{document_id}{extension}"
@@ -93,6 +102,7 @@ def list_documents(
                 "document_id": document_id,
                 "filename": original_filename,
                 "file_type": extension.lstrip(".").upper(),
+                "access_scope": access_scope or "legacy_restricted",
                 "department_id": department_id,
                 "department_name": metadata.get("department_name"),
                 "uploaded_by": metadata.get("uploaded_by"),
@@ -101,7 +111,6 @@ def list_documents(
             })
 
         except (OSError, json.JSONDecodeError):
-            # Ignore unreadable or corrupted processed records.
             continue
 
     return {
@@ -114,19 +123,64 @@ def list_documents(
 @router.post("/upload")
 async def upload_document(
     file: UploadFile = File(...),
+    access_scope: str = Form("department"),
+    department_id: int | None = Form(None),
+    db: Session = Depends(get_db),
     current_user: User = Depends(
         require_permission("document:upload")
     ),
 ):
     try:
-        # 1. Validate authenticated user's department.
-        department = current_user.department
+        is_admin = (
+            current_user.role is not None
+            and current_user.role.name.lower() == "admin"
+        )
 
-        if current_user.department_id is None or department is None:
-            raise HTTPException(
-                status_code=403,
-                detail="You must belong to a department to upload documents.",
-            )
+        # Admin can choose the document access scope.
+        if is_admin:
+
+            if access_scope not in {"company", "department"}:
+                raise HTTPException(
+                    status_code=400,
+                    detail="Invalid document access scope.",
+                )
+
+            if access_scope == "company":
+                department = None
+                department_id = None
+
+            else:
+                if department_id is None:
+                    raise HTTPException(
+                        status_code=400,
+                        detail="Select a department for this document.",
+                    )
+
+                department = db.get(Department, department_id)
+
+                if department is None:
+                    raise HTTPException(
+                        status_code=404,
+                        detail="Selected department not found.",
+                    )
+
+        else:
+            # Employees cannot upload company-wide documents.
+            if current_user.department_id is None:
+                raise HTTPException(
+                    status_code=403,
+                    detail="Your account must be assigned to a department.",
+                )
+
+            access_scope = "department"
+            department_id = current_user.department_id
+            department = current_user.department
+
+            if department is None:
+                raise HTTPException(
+                    status_code=403,
+                    detail="Your department is not configured.",
+                )
 
         if not file.filename:
             raise HTTPException(
@@ -157,20 +211,26 @@ async def upload_document(
                 detail="File size exceeds 10 MB.",
             )
 
-        # 2. Extract document text.
         extracted = extract_document(original_name, content)
+
+        if not extracted.get("text", "").strip():
+            raise HTTPException(
+                status_code=422,
+                detail="No readable text found in the document.",
+            )
 
         document_id = str(uuid4())
 
-        # 3. Add trusted department metadata.
         document_metadata = {
             **extracted["metadata"],
-            "department_id": current_user.department_id,
-            "department_name": department.name,
+            "access_scope": access_scope,
+            "department_id": department_id,
+            "department_name": (
+                department.name if department else None
+            ),
             "uploaded_by": current_user.id,
         }
 
-        # 4. Generate chunks.
         chunks = split_document_text(
             text=extracted["text"],
             document_id=document_id,
@@ -179,37 +239,43 @@ async def upload_document(
             chunk_overlap=100,
         )
 
-        # 5. Generate embeddings.
         embedded_chunks = generate_embeddings(chunks)
 
-        # 6. Save original document.
         stored_filename = f"{document_id}{extension}"
         original_path = STORAGE_DIR / stored_filename
-        original_path.write_bytes(content)
 
-        # 7. Save processed chunks and embeddings.
         processed_path = PROCESSED_DIR / f"{document_id}.json"
 
-        processed_data = {
-            "document_id": document_id,
-            "original_filename": original_name,
-            "metadata": document_metadata,
-            "total_chunks": len(embedded_chunks),
-            "embedding_model": "BAAI/bge-small-en-v1.5",
-            "embedding_dimensions": 384,
-            "chunks": embedded_chunks,
-        }
+        try:
+            original_path.write_bytes(content)
 
-        with processed_path.open("w", encoding="utf-8") as json_file:
-            json.dump(
-                processed_data,
-                json_file,
-                ensure_ascii=False,
-                indent=2,
-            )
+            processed_data = {
+                "document_id": document_id,
+                "original_filename": original_name,
+                "metadata": document_metadata,
+                "total_chunks": len(embedded_chunks),
+                "embedding_model": "BAAI/bge-small-en-v1.5",
+                "embedding_dimensions": 384,
+                "chunks": embedded_chunks,
+            }
 
-        # 8. Store embeddings in Qdrant.
-        vector_storage = store_embeddings(embedded_chunks)
+            with processed_path.open(
+                "w",
+                encoding="utf-8",
+            ) as json_file:
+                json.dump(
+                    processed_data,
+                    json_file,
+                    ensure_ascii=False,
+                    indent=2,
+                )
+
+            vector_storage = store_embeddings(embedded_chunks)
+
+        except Exception:
+            original_path.unlink(missing_ok=True)
+            processed_path.unlink(missing_ok=True)
+            raise
 
         return {
             "success": True,
@@ -219,7 +285,6 @@ async def upload_document(
             "metadata": document_metadata,
             "total_chunks": len(embedded_chunks),
             "embedding_dimensions": 384,
-            "processed_file": str(processed_path),
             "vector_storage": vector_storage,
         }
 
@@ -241,6 +306,7 @@ async def upload_document(
     finally:
         await file.close()
 
+        
 
 @router.delete("/{document_id}")
 def delete_document(

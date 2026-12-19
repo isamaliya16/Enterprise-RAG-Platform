@@ -1,4 +1,4 @@
-﻿
+
 import { useState } from "react";
 import { chatAPI } from "../services/api";
 import "./ChatPage.css";
@@ -209,14 +209,22 @@ function ChatPage({ isActive }) {
                         className="source-item"
                         key={`${source.document_id}-${source.chunk_id}-${sourceIndex}`}
                       >
-                        <strong>Source {sourceIndex + 1}</strong>
+                        <strong>
+                          Source {sourceIndex + 1}:{" "}
+                          {source.filename || "Unnamed document"}
+                        </strong>
 
                         <span>
-                          Document: {source.document_id}
+                          Access:{" "}
+                          {source.access_level === "company"
+                            ? "Company-wide"
+                            : source.department_name
+                              ? `${source.department_name} department`
+                              : "Restricted"}
                         </span>
 
-                        <span>
-                          Chunk: {source.chunk_id}
+                        <span className="source-id">
+                          Document ID: {source.document_id}
                         </span>
 
                         <span>

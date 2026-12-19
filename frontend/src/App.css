@@ -1,4 +1,4 @@
-﻿.app-shell {
+.app-shell {
   display: flex;
   min-height: 100vh;
   background: #f7f9fc;
@@ -787,4 +787,21 @@
     align-items: center;
     justify-content: center;
   }
+}
+
+/* Help card is now a real, keyboard-accessible button */
+.help-card-button {
+  display: block;
+  width: 100%;
+  text-align: left;
+  font: inherit;
+  color: inherit;
+  cursor: pointer;
+  transition: background 0.2s, border-color 0.2s;
+}
+
+.help-card-button:hover,
+.help-card-button.active {
+  background: #eaf4fc;
+  border-color: #c9e1f3;
 }

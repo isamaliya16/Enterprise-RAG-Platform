@@ -1,0 +1,362 @@
+.admin-page {
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+}
+
+.admin-heading h1 {
+  margin: 6px 0;
+  color: #243b53;
+  font-size: 28px;
+}
+
+.admin-heading p:not(.eyebrow) {
+  margin: 0;
+  color: #718096;
+  font-size: 14px;
+}
+
+.admin-tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  padding: 5px;
+  border: 1px solid #e7edf3;
+  border-radius: 12px;
+  background: #fff;
+}
+
+.admin-tab-button {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 9px 14px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: #63778b;
+  font-size: 13px;
+  cursor: pointer;
+}
+
+.admin-tab-button:hover {
+  background: #f2f6fa;
+  color: #355872;
+}
+
+.admin-tab-button.active {
+  background: #eaf4fc;
+  color: #355872;
+  font-weight: 650;
+}
+
+.admin-tab {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.admin-tab-heading {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 16px;
+}
+
+.admin-tab-heading h2 {
+  margin: 0;
+  color: #243b53;
+  font-size: 19px;
+}
+
+.admin-tab-heading p {
+  margin: 4px 0 0;
+  color: #718096;
+  font-size: 13px;
+}
+
+.admin-button {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  padding: 9px 14px;
+  border: 1px solid #dce5ed;
+  border-radius: 8px;
+  background: #fff;
+  color: #355872;
+  font-size: 13px;
+  cursor: pointer;
+}
+
+.admin-button.primary {
+  border-color: #355872;
+  background: #355872;
+  color: #fff;
+}
+
+.admin-button:disabled {
+  opacity: 0.55;
+}
+
+.admin-cards {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 14px;
+}
+
+.admin-card,
+.admin-panel {
+  padding: 18px;
+  border: 1px solid #e7edf3;
+  border-radius: 12px;
+  background: #fff;
+}
+
+.admin-card {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.admin-card span {
+  color: #718096;
+  font-size: 13px;
+}
+
+.admin-card strong {
+  color: #243b53;
+  font-size: 26px;
+}
+
+.admin-card small,
+.health-row small,
+.permission-row small,
+.role-card-head small {
+  color: #8998a7;
+  font-size: 12px;
+}
+
+.admin-panel h3 {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0 0 12px;
+  color: #304a62;
+  font-size: 15px;
+  text-transform: capitalize;
+}
+
+.health-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+  padding: 11px 0;
+  border-top: 1px solid #edf1f5;
+}
+
+.health-row div {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.health-badge {
+  padding: 4px 11px;
+  border-radius: 999px;
+  font-size: 12px;
+  font-weight: 650;
+}
+
+.health-badge.ok { background: #eaf7ef; color: #32865a; }
+.health-badge.degraded { background: #fff6df; color: #a77a20; }
+.health-badge.down { background: #fdeceb; color: #c15a4b; }
+
+.role-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.role-chip {
+  padding: 6px 12px;
+  border-radius: 999px;
+  background: #f1f5f9;
+  color: #355872;
+  font-size: 13px;
+  text-transform: capitalize;
+}
+
+.admin-alert {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+  padding: 11px 14px;
+  border-radius: 9px;
+  font-size: 13px;
+}
+
+.admin-alert button {
+  border: 0;
+  background: transparent;
+  color: inherit;
+  cursor: pointer;
+}
+
+.admin-alert.error { background: #fdeceb; color: #a63d2f; }
+.admin-alert.success { background: #eaf7ef; color: #28724a; }
+.admin-alert.warning { background: #fff6df; color: #8a6414; }
+
+.admin-form {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  max-width: 480px;
+}
+
+.admin-form label,
+.audit-filters {
+  display: flex;
+  gap: 8px;
+}
+
+.admin-form label {
+  flex-direction: column;
+  color: #355872;
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.admin-form input,
+.audit-filters input,
+.audit-filters select {
+  padding: 9px 11px;
+  border: 1px solid #dce5ed;
+  border-radius: 8px;
+  font-size: 13px;
+}
+
+.audit-filters input {
+  flex: 1;
+}
+
+.admin-form-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+}
+
+.admin-table-wrap {
+  overflow-x: auto;
+  border: 1px solid #e7edf3;
+  border-radius: 12px;
+  background: #fff;
+}
+
+.admin-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 13px;
+}
+
+.admin-table th,
+.admin-table td {
+  padding: 12px 14px;
+  border-bottom: 1px solid #edf1f5;
+  text-align: left;
+  vertical-align: top;
+}
+
+.admin-table th {
+  background: #f8fafc;
+  color: #718096;
+  font-size: 12px;
+}
+
+.nowrap { white-space: nowrap; }
+.details-cell { max-width: 460px; overflow-wrap: anywhere; color: #4a5f73; }
+
+.action-chip {
+  padding: 3px 9px;
+  border-radius: 6px;
+  background: #eaf4fc;
+  color: #3579a9;
+  font-size: 12px;
+  white-space: nowrap;
+}
+
+.admin-row-actions {
+  display: flex;
+  gap: 6px;
+}
+
+.admin-row-actions button {
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  border: 1px solid #dce5ed;
+  border-radius: 8px;
+  background: #fff;
+  color: #355872;
+  cursor: pointer;
+}
+
+.role-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(300px, 1fr));
+  gap: 14px;
+}
+
+.role-card-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 12px;
+  margin-bottom: 8px;
+}
+
+.role-card-head h3 {
+  margin: 0 0 3px;
+}
+
+.permission-row {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 8px 0;
+  border-top: 1px solid #edf1f5;
+  cursor: pointer;
+}
+
+.permission-row span {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  font-size: 13px;
+}
+
+.admin-note {
+  margin: 12px 0 0;
+  color: #8998a7;
+  font-size: 12px;
+}
+
+.audit-pager {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  color: #718096;
+  font-size: 13px;
+}
+
+.audit-pager div {
+  display: flex;
+  gap: 8px;
+}
+
+@media (max-width: 900px) {
+  .admin-cards { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .admin-tab-heading { flex-direction: column; align-items: flex-start; }
+}

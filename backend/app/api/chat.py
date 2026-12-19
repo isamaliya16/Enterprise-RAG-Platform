@@ -45,12 +45,6 @@ def ask_question(
         and current_user.role.name.lower() == "admin"
     )
 
-    if not is_admin and current_user.department_id is None:
-        raise HTTPException(
-            status_code=403,
-            detail="You must be assigned to a department to use document search.",
-        )
-
     try:
         result = run_routing_graph(
             question=request.question,
