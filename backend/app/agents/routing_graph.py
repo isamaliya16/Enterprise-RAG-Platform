@@ -19,6 +19,8 @@ CHECKPOINT_DB = (
     / "conversation_memory.db"
 )
 
+CHECKPOINT_DB.parent.mkdir(parents=True, exist_ok=True)
+
 connection = sqlite3.connect(
     CHECKPOINT_DB,
     check_same_thread=False,
