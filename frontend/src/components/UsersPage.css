@@ -646,6 +646,23 @@
 
 /* Responsive */
 
+.users-filters {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.users-filters select {
+  min-height: 40px;
+  padding: 0 10px;
+  border: 1px solid #dce5ee;
+  border-radius: 8px;
+  background: #fff;
+  color: #40566c;
+  font: inherit;
+}
+
 @media (max-width: 1050px) {
   .users-stats {
     grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -674,6 +691,10 @@
 
   .users-search {
     width: 100%;
+  }
+
+  .users-filters select {
+    flex: 1;
   }
 
   .users-table th,

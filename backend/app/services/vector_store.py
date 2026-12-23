@@ -4,8 +4,10 @@ import re
 from uuid import uuid5, NAMESPACE_URL
 
 from rank_bm25 import BM25Okapi
+from qdrant_client.http.exceptions import ResponseHandlingException, UnexpectedResponse
 
 from app.services.embedding import load_embedding_model
+from app.services.dependency_errors import DependencyUnavailable
 
 from qdrant_client import QdrantClient
 from qdrant_client.models import (
@@ -24,6 +26,14 @@ QDRANT_API_KEY = os.getenv("QDRANT_API_KEY") or None
 COLLECTION_NAME = "enterprise_documents"
 
 VECTOR_SIZE = 384
+
+
+def encode_query(query: str):
+    try:
+        model = load_embedding_model()
+        return model.encode(query, normalize_embeddings=True).tolist()
+    except (RuntimeError, OSError) as exc:
+        raise DependencyUnavailable("embedding") from exc
 
 
 def build_department_filter(
@@ -231,12 +241,7 @@ def search_similar_chunks(
         is_admin=is_admin,
     )
 
-    model = load_embedding_model()
-
-    query_vector = model.encode(
-        query,
-        normalize_embeddings=True,
-    ).tolist()
+    query_vector = encode_query(query)
 
     client = get_qdrant_client()
 
@@ -261,6 +266,8 @@ def search_similar_chunks(
             for result in results
         ]
 
+    except (ResponseHandlingException, UnexpectedResponse, OSError) as exc:
+        raise DependencyUnavailable("retrieval") from exc
     finally:
         client.close()
 
@@ -320,12 +327,7 @@ def search_hybrid_chunks(
 
     candidate_limit = max(limit * 3, 10)
 
-    model = load_embedding_model()
-
-    query_vector = model.encode(
-        query,
-        normalize_embeddings=True,
-    ).tolist()
+    query_vector = encode_query(query)
 
     client = get_qdrant_client()
 
@@ -380,11 +382,11 @@ def search_hybrid_chunks(
 
         query_tokens = tokenize(query)
 
-        if not query_tokens:
-            return []
-
-        bm25 = BM25Okapi(tokenized_documents)
-        bm25_scores = bm25.get_scores(query_tokens)
+        if query_tokens and any(tokenized_documents):
+            bm25 = BM25Okapi(tokenized_documents)
+            bm25_scores = bm25.get_scores(query_tokens)
+        else:
+            bm25_scores = [0.0] * len(documents)
 
         bm25_ranked_indices = sorted(
             range(len(bm25_scores)),
@@ -462,6 +464,8 @@ def search_hybrid_chunks(
 
         return results[:limit]
 
+    except (ResponseHandlingException, UnexpectedResponse, OSError) as exc:
+        raise DependencyUnavailable("retrieval") from exc
     finally:
         client.close()
 

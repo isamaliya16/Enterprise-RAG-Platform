@@ -3,6 +3,8 @@ import os
 
 import requests
 
+from app.services.dependency_errors import DependencyUnavailable
+
 
 OLLAMA_BASE_URL = os.getenv("OLLAMA_BASE_URL", "http://127.0.0.1:11434").rstrip("/")
 OLLAMA_MODEL = os.getenv("OLLAMA_MODEL", "qwen3.5:4b-32k")
@@ -43,11 +45,9 @@ def generate_response(prompt: str) -> str:
         answer = result.get("response", "").strip()
 
         if not answer:
-            raise RuntimeError("Ollama returned an empty response.")
+            raise DependencyUnavailable("generation")
 
         return answer
 
     except requests.exceptions.RequestException as exc:
-        raise RuntimeError(
-            f"Could not connect to Ollama: {exc}"
-        ) from exc
+        raise DependencyUnavailable("generation") from exc

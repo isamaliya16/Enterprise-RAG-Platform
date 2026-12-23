@@ -49,6 +49,8 @@ Search Query:
 
         rewritten_query = rewritten_query.strip()
         rewritten_query = rewritten_query.strip('"').strip("'")
+        if not rewritten_query.strip():
+            return question.strip()
         rewritten_query = rewritten_query.splitlines()[0].strip()
 
         if not rewritten_query or len(rewritten_query) > 500:

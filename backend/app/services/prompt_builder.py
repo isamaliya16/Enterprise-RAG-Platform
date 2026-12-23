@@ -1,4 +1,21 @@
 
+import re
+
+
+def validate_source_references(answer: str, retrieved_chunks: list[dict]) -> str:
+    """Remove source markers that do not refer to supplied context."""
+    source_ids = {
+        index
+        for index, chunk in enumerate(retrieved_chunks, start=1)
+        if isinstance(chunk.get("text"), str) and chunk["text"].strip()
+    }
+
+    def replace_reference(match: re.Match) -> str:
+        return match.group(0) if int(match.group(1)) in source_ids else ""
+
+    return re.sub(r"\[Source\s+(\d+)\]", replace_reference, answer, flags=re.IGNORECASE)
+
+
 def build_rag_prompt(
     question: str,
     retrieved_chunks: list[dict],

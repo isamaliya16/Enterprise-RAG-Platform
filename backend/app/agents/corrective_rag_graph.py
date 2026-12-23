@@ -7,8 +7,10 @@ from langgraph.graph import StateGraph, START, END
 from app.services.query_rewriter import rewrite_query
 from app.services.vector_store import search_hybrid_chunks
 from app.services.relevance_evaluator import evaluate_chunk_relevance
-from app.services.prompt_builder import build_rag_prompt
+from app.services.prompt_builder import build_rag_prompt, validate_source_references
 from app.services.llm import generate_response
+from app.services.source_metadata import source_metadata
+from app.services.dependency_errors import DependencyUnavailable
 
 
 MAX_RETRIEVAL_ATTEMPTS = 2
@@ -185,7 +187,7 @@ def generate_answer_node(state: CorrectiveRAGState) -> dict:
         retrieved_chunks=state["relevant_chunks"],
     )
 
-    answer = generate_response(prompt)
+    answer = validate_source_references(generate_response(prompt), state["relevant_chunks"])
 
     return {
         "answer": answer,
@@ -270,10 +272,27 @@ def run_corrective_rag(
         "retrieval_limit": limit,
     }
 
-    result = corrective_rag_graph.invoke(initial_state)
+    try:
+        result = corrective_rag_graph.invoke(initial_state)
+    except DependencyUnavailable as exc:
+        return {
+            "success": False,
+            "question": initial_state["question"],
+            "rewritten_query": initial_state["question"],
+            "answer": str(exc),
+            "status": "service_unavailable",
+            "failure_stage": exc.stage,
+            "retrieval_attempts": 0,
+            "retrieved_chunks": 0,
+            "relevant_chunks": 0,
+            "retrieval_method": "hybrid_search",
+            "sources": [],
+            "corrective_rag": True,
+        }
 
     sources = [
         {
+            **source_metadata(chunk),
             "document_id": chunk["document_id"],
             "chunk_id": chunk["chunk_id"],
             "vector_score": chunk["vector_score"],

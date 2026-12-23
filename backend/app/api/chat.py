@@ -1,5 +1,6 @@
 
 from fastapi import APIRouter, Depends, HTTPException
+from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field
 
 from app.models import User
@@ -55,6 +56,12 @@ def ask_question(
             limit=request.limit,
         )
 
+        rag_result = result.get("rag_result")
+        if isinstance(rag_result, dict) and rag_result.get("status") == "service_unavailable":
+            return JSONResponse(
+                status_code=503,
+                content={"detail": "The service is temporarily unavailable. Please try again later."},
+            )
         return result
 
     except PermissionError as exc:

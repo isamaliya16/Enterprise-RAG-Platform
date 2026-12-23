@@ -89,7 +89,11 @@ def _check_ollama() -> dict:
 
 
 def _check_storage() -> dict:
+    from app.services.document_storage import R2DocumentStorage, StorageError, get_document_storage
+
     try:
+        if isinstance(get_document_storage(documents_module.STORAGE_DIR), R2DocumentStorage):
+            return {"status": "configured", "detail": "R2 configured; connectivity not checked"}
         usage = shutil.disk_usage(documents_module.STORAGE_DIR)
         free_gb = usage.free / (1024 ** 3)
         writable = os.access(documents_module.STORAGE_DIR, os.W_OK)
@@ -97,19 +101,14 @@ def _check_storage() -> dict:
             "status": "ok" if writable else "down",
             "detail": f"{free_gb:.1f} GB free" + ("" if writable else ", not writable"),
         }
-    except OSError:
+    except (OSError, StorageError):
         return {"status": "down", "detail": "Storage unavailable"}
 
 
-def _document_counts() -> dict:
+def _document_counts(db: Session) -> dict:
     counts = {"total": 0, "company": 0, "department": 0, "unassigned": 0}
 
-    for path in documents_module.PROCESSED_DIR.glob("*.json"):
-        try:
-            data = json.loads(path.read_text(encoding="utf-8"))
-        except (OSError, json.JSONDecodeError):
-            continue
-
+    for data in documents_module.document_records(db):
         counts["total"] += 1
         metadata = data.get("metadata") or {}
         level = metadata.get("access_scope", metadata.get("access_level"))
@@ -149,7 +148,7 @@ def system_overview(
             "by_role": {name: count for name, count in role_rows},
         },
         "departments": db.scalar(select(func.count(Department.id))) or 0,
-        "documents": _document_counts(),
+        "documents": _document_counts(db),
         "audit_events": db.scalar(select(func.count(AuditLog.id))) or 0,
         "health": {
             "database": _check_database(db),
@@ -176,15 +175,10 @@ def _department_dict(department: Department, user_count: int, doc_count: int = 0
     }
 
 
-def _documents_per_department() -> dict[int, int]:
+def _documents_per_department(db: Session) -> dict[int, int]:
     result: dict[int, int] = {}
 
-    for path in documents_module.PROCESSED_DIR.glob("*.json"):
-        try:
-            data = json.loads(path.read_text(encoding="utf-8"))
-        except (OSError, json.JSONDecodeError):
-            continue
-
+    for data in documents_module.document_records(db):
         meta = data.get("metadata") or {}
         access_scope = meta.get("access_scope", meta.get("access_level"))
 
@@ -206,7 +200,7 @@ def list_departments(
         .order_by(Department.name)
     ).all()
 
-    docs = _documents_per_department()
+    docs = _documents_per_department(db)
 
     return [_department_dict(d, c, docs.get(d.id, 0)) for d, c in rows]
 
@@ -284,7 +278,7 @@ def delete_department(
             detail=f"{users} user(s) belong to this department. Reassign them first.",
         )
 
-    docs = _documents_per_department().get(department_id, 0)
+    docs = _documents_per_department(db).get(department_id, 0)
 
     if docs:
         raise HTTPException(

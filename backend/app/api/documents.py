@@ -1,4 +1,5 @@
 import json
+import logging
 from pathlib import Path
 from uuid import UUID, uuid4
 
@@ -11,9 +12,10 @@ from fastapi import (
     UploadFile,
 )
 from sqlalchemy.orm import Session
+from sqlalchemy.exc import SQLAlchemyError
 
 from app.database.connection import get_db
-from app.models import User, Department
+from app.models import User, Department, Document
 from app.api.dependencies import require_permission
 
 from app.services.document_loader import (
@@ -22,6 +24,8 @@ from app.services.document_loader import (
 )
 from app.services.chunking import split_document_text
 from app.services.embedding import generate_embeddings
+from app.services.dependency_errors import DependencyUnavailable
+from app.services.document_storage import get_document_storage, LocalDocumentStorage, StorageError
 from app.services.vector_store import (
     store_embeddings,
     delete_document_embeddings,
@@ -39,6 +43,33 @@ STORAGE_DIR.mkdir(parents=True, exist_ok=True)
 PROCESSED_DIR.mkdir(parents=True, exist_ok=True)
 
 MAX_FILE_SIZE = 10 * 1024 * 1024
+logger = logging.getLogger(__name__)
+
+
+def document_records(db: Session):
+    """Yield catalog records and existing local records without migrating them."""
+    seen = set()
+    for document in db.query(Document).all():
+        seen.add(document.document_id)
+        if document.status not in {"ready", "deleting"}:
+            continue
+        yield {
+            "document_id": document.document_id,
+            "original_filename": document.filename,
+            "metadata": document.document_metadata,
+            "total_chunks": document.document_metadata.get("total_chunks", 0),
+            "object_key": document.object_key,
+            "status": document.status,
+        }
+    for path in sorted(PROCESSED_DIR.glob("*.json")):
+        if path.stem in seen:
+            continue
+        try:
+            data = json.loads(path.read_text(encoding="utf-8"))
+        except (OSError, json.JSONDecodeError):
+            continue
+        if isinstance(data, dict) and data.get("document_id") == path.stem:
+            yield {**data, "_legacy_local": True}
 
 
 @router.get("/")
@@ -46,6 +77,7 @@ def list_documents(
     current_user: User = Depends(
         require_permission("document:read")
     ),
+    db: Session = Depends(get_db),
 ):
     is_admin = (
         current_user.role is not None
@@ -54,12 +86,8 @@ def list_documents(
 
     documents = []
 
-    for processed_path in sorted(PROCESSED_DIR.glob("*.json")):
+    for data in document_records(db):
         try:
-            data = json.loads(
-                processed_path.read_text(encoding="utf-8")
-            )
-
             document_id = data.get("document_id")
             original_filename = data.get("original_filename")
             metadata = data.get("metadata") or {}
@@ -67,7 +95,6 @@ def list_documents(
             if (
                 not isinstance(document_id, str)
                 or not document_id
-                or processed_path.stem != document_id
             ):
                 continue
 
@@ -96,7 +123,13 @@ def list_documents(
                 ):
                     continue
 
-            original_path = STORAGE_DIR / f"{document_id}{extension}"
+            object_key = data.get("object_key", f"{document_id}{extension}")
+            try:
+                storage = LocalDocumentStorage(STORAGE_DIR) if data.get("_legacy_local") else get_document_storage(STORAGE_DIR)
+                original_exists = storage.exists(object_key)
+            except (OSError, StorageError):
+                original_exists = None
+                logger.warning("Document storage check unavailable for %s", document_id)
 
             documents.append({
                 "document_id": document_id,
@@ -107,7 +140,8 @@ def list_documents(
                 "department_name": metadata.get("department_name"),
                 "uploaded_by": metadata.get("uploaded_by"),
                 "total_chunks": data.get("total_chunks", 0),
-                "original_exists": original_path.is_file(),
+                "original_exists": original_exists,
+                **({"status": "deleting"} if data.get("status") == "deleting" else {}),
             })
 
         except (OSError, json.JSONDecodeError):
@@ -242,49 +276,83 @@ async def upload_document(
         embedded_chunks = generate_embeddings(chunks)
 
         stored_filename = f"{document_id}{extension}"
-        original_path = STORAGE_DIR / stored_filename
-
-        processed_path = PROCESSED_DIR / f"{document_id}.json"
-
+        storage = get_document_storage(STORAGE_DIR)
+        catalog = Document(
+            document_id=document_id, filename=original_name, object_key=stored_filename,
+            department_id=department_id, department_name=document_metadata["department_name"],
+            access_scope=access_scope, document_metadata={**document_metadata, "total_chunks": len(embedded_chunks)},
+            status="processing",
+        )
+        db.add(catalog)
+        db.commit()
+        object_written = False
+        vector_attempted = False
+        stage = "object_write"
         try:
-            original_path.write_bytes(content)
-
-            processed_data = {
-                "document_id": document_id,
-                "original_filename": original_name,
-                "metadata": document_metadata,
-                "total_chunks": len(embedded_chunks),
-                "embedding_model": "BAAI/bge-small-en-v1.5",
-                "embedding_dimensions": 384,
-                "chunks": embedded_chunks,
-            }
-
-            with processed_path.open(
-                "w",
-                encoding="utf-8",
-            ) as json_file:
-                json.dump(
-                    processed_data,
-                    json_file,
-                    ensure_ascii=False,
-                    indent=2,
-                )
-
+            storage.put(stored_filename, content)
+            object_written = True
+            stage = "indexing"
+            vector_attempted = True
             vector_storage = store_embeddings(embedded_chunks)
+            if not vector_storage.get("success"):
+                raise StorageError("Document indexing is incomplete.")
+            stage = "catalog_finalize"
+            catalog.status = "ready"
+            db.commit()
 
         except Exception:
-            original_path.unlink(missing_ok=True)
-            processed_path.unlink(missing_ok=True)
+            db.rollback()
+            recovery = {"failed_stage": stage}
+            if not object_written:
+                # A failed remote PUT may have succeeded. Never delete an
+                # object whose ownership has not been confirmed.
+                recovery["object_write"] = "unconfirmed"
+            # A failed final commit can have an unknown outcome. Keep the
+            # stored object and vectors for reconciliation in that case.
+            finalize_uncertain = stage == "catalog_finalize"
+            vector_clean = not vector_attempted
+            if finalize_uncertain:
+                recovery["catalog_finalize"] = "unconfirmed"
+                recovery["vector_cleanup"] = "pending"
+                recovery["object_cleanup"] = "pending"
+            elif vector_attempted:
+                try:
+                    result = delete_document_embeddings(
+                        document_id, department_id=department_id, is_admin=is_admin,
+                    )
+                    vector_clean = isinstance(result, dict) and bool(result.get("success"))
+                except Exception:
+                    vector_clean = False
+                if not vector_clean:
+                    recovery["vector_cleanup"] = "pending"
+                    logger.warning("Vector cleanup pending for document %s", document_id)
+            if finalize_uncertain:
+                logger.warning("Catalog finalization requires reconciliation for document %s", document_id)
+            elif object_written and vector_clean:
+                try:
+                    storage.delete(stored_filename)
+                except (OSError, StorageError):
+                    recovery["object_cleanup"] = "pending"
+                    logger.warning("Object cleanup pending for document %s", document_id)
+            elif object_written:
+                recovery["object_cleanup"] = "pending"
+            try:
+                catalog.status = "failed"
+                catalog.document_metadata = {**catalog.document_metadata, "recovery": recovery}
+                db.commit()
+            except SQLAlchemyError:
+                db.rollback()
+                logger.error("Could not record upload recovery for document %s", document_id)
             raise
 
         return {
             "success": True,
             "message": "Document uploaded and processed successfully.",
-            "document_id": document_id,
+                "document_id": document_id,
             "stored_filename": stored_filename,
-            "metadata": document_metadata,
-            "total_chunks": len(embedded_chunks),
-            "embedding_dimensions": 384,
+                "metadata": document_metadata,
+                "total_chunks": len(embedded_chunks),
+                "embedding_dimensions": 384,
             "vector_storage": vector_storage,
         }
 
@@ -303,6 +371,15 @@ async def upload_document(
             detail="Could not save the document or processed data.",
         ) from exc
 
+    except StorageError as exc:
+        raise HTTPException(status_code=503, detail="Document processing is temporarily unavailable.") from exc
+
+    except DependencyUnavailable as exc:
+        raise HTTPException(
+            status_code=503,
+            detail="Document embedding is temporarily unavailable. Please try again later.",
+        ) from exc
+
     finally:
         await file.close()
 
@@ -311,6 +388,7 @@ async def upload_document(
 @router.delete("/{document_id}")
 def delete_document(
     document_id: str,
+    db: Session = Depends(get_db),
     current_user: User = Depends(
         require_permission("document:delete")
     ),
@@ -343,9 +421,10 @@ def delete_document(
         )
 
     # 3. Locate the processed document.
+    catalog = db.get(Document, document_id)
     processed_path = PROCESSED_DIR / f"{document_id}.json"
 
-    if not processed_path.is_file():
+    if catalog is None and not processed_path.is_file():
         raise HTTPException(
             status_code=404,
             detail="Document not found.",
@@ -353,9 +432,11 @@ def delete_document(
 
     # 4. Read and validate metadata.
     try:
-        data = json.loads(
-            processed_path.read_text(encoding="utf-8")
-        )
+        data = ({
+            "document_id": catalog.document_id,
+            "original_filename": catalog.filename,
+            "metadata": catalog.document_metadata,
+        } if catalog else json.loads(processed_path.read_text(encoding="utf-8")))
     except (OSError, json.JSONDecodeError) as exc:
         raise HTTPException(
             status_code=500,
@@ -402,6 +483,25 @@ def delete_document(
                 status_code=404,
                 detail="Document not found.",
             )
+
+    if catalog is not None:
+        catalog.status = "deleting"
+        db.commit()
+        try:
+            vector_result = delete_document_embeddings(
+                document_id, department_id=current_user.department_id, is_admin=is_admin,
+            )
+            if not vector_result.get("success"):
+                raise StorageError("Document removal is incomplete.")
+            get_document_storage(STORAGE_DIR).delete(catalog.object_key)
+            db.delete(catalog)
+            db.commit()
+        except Exception as exc:
+            db.rollback()
+            logger.warning("Document deletion remains pending for %s", document_id)
+            raise HTTPException(status_code=500, detail="Document removal is incomplete. Please retry.") from exc
+        return {"success": True, "message": "Document deleted successfully.",
+                "document_id": document_id, "vector_status": vector_result.get("status"), "cleanup_pending": False}
 
     # 6. Prepare private temporary deletion storage.
     pending_dir = STORAGE_DIR / ".deletion_pending"
@@ -507,7 +607,7 @@ def delete_document(
             if not cleanup_pending
             else "Document removed from active storage and Qdrant. Temporary cleanup remains pending."
         ),
-        "document_id": document_id,
+                "document_id": document_id,
         "vector_status": vector_result.get("status"),
         "cleanup_pending": cleanup_pending,
     }

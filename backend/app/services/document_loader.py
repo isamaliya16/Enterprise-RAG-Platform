@@ -27,6 +27,7 @@ def extract_document(filename: str, content: bytes) -> dict:
         )
 
     extracted_text = []
+    has_extracted_text = False
     metadata = {
         "filename": filename,
         "file_type": extension.replace(".", "")
@@ -34,15 +35,19 @@ def extract_document(filename: str, content: bytes) -> dict:
 
     # PDF extraction
     if extension == ".pdf":
-        with fitz.open(stream=content, filetype="pdf") as pdf:
-            metadata["total_pages"] = len(pdf)
+        try:
+            with fitz.open(stream=content, filetype="pdf") as pdf:
+                metadata["total_pages"] = len(pdf)
 
-            for page_number, page in enumerate(pdf, start=1):
-                text = page.get_text("text")
+                for page_number, page in enumerate(pdf, start=1):
+                    text = page.get_text("text")
+                    has_extracted_text = has_extracted_text or bool(text.strip())
 
-                extracted_text.append(
-                    f"[Page {page_number}]\n{text}"
-                )
+                    extracted_text.append(
+                        f"[Page {page_number}]\n{text}"
+                    )
+        except fitz.FileDataError as exc:
+            raise ValueError("The PDF could not be read. Please upload a valid PDF.") from exc
 
     # DOCX extraction
     elif extension == ".docx":
@@ -91,6 +96,9 @@ def extract_document(filename: str, content: bytes) -> dict:
                     for value in row
                     if value is not None
                 ]
+                has_extracted_text = has_extracted_text or any(
+                    value.strip() for value in values
+                )
 
                 if values:
                     extracted_text.append(" | ".join(values))
@@ -108,7 +116,9 @@ def extract_document(filename: str, content: bytes) -> dict:
 
     final_text = "\n".join(extracted_text).strip()
 
-    if not final_text:
+    if not final_text or (
+        extension in {".pdf", ".xlsx"} and not has_extracted_text
+    ):
         raise ValueError(
             "No readable text found in the document."
         )

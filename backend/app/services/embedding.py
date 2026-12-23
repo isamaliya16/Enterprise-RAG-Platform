@@ -1,8 +1,7 @@
 
 from functools import lru_cache
 
-from sentence_transformers import SentenceTransformer
-
+from app.services.dependency_errors import DependencyUnavailable
 
 MODEL_NAME = "BAAI/bge-small-en-v1.5"
 
@@ -12,6 +11,8 @@ def load_embedding_model():
     """
     Load the embedding model once and reuse it.
     """
+    from sentence_transformers import SentenceTransformer
+
     print(f"Loading embedding model: {MODEL_NAME}")
 
     model = SentenceTransformer(MODEL_NAME)
@@ -38,14 +39,16 @@ def generate_embeddings(chunks: list[dict]) -> list[dict]:
     if any(not text.strip() for text in texts):
         raise ValueError("Chunk text cannot be empty.")
 
-    model = load_embedding_model()
-
-    vectors = model.encode(
-        texts,
-        normalize_embeddings=True,
-        show_progress_bar=True,
-        convert_to_numpy=True,
-    )
+    try:
+        model = load_embedding_model()
+        vectors = model.encode(
+            texts,
+            normalize_embeddings=True,
+            show_progress_bar=True,
+            convert_to_numpy=True,
+        )
+    except (ImportError, RuntimeError, OSError) as exc:
+        raise DependencyUnavailable("embedding") from exc
 
     results = []
 

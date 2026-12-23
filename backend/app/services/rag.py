@@ -1,11 +1,33 @@
 from app.services.vector_store import search_hybrid_chunks
-from app.services.prompt_builder import build_rag_prompt
+from app.services.prompt_builder import build_rag_prompt, validate_source_references
 from app.services.llm import generate_response
 from app.services.query_rewriter import rewrite_query
 from app.services.context_compressor import compress_retrieved_chunks
+from app.services.source_metadata import source_metadata
+from app.services.dependency_errors import DependencyUnavailable
 
 
 def answer_question(
+    question: str,
+    limit: int = 5,
+    *,
+    department_id: int | None,
+    is_admin: bool,
+) -> dict:
+    try:
+        return _answer_question(question, limit, department_id=department_id, is_admin=is_admin)
+    except DependencyUnavailable as exc:
+        return {
+            "success": False,
+            "question": question,
+            "answer": str(exc),
+            "status": "service_unavailable",
+            "failure_stage": exc.stage,
+            "sources": [],
+        }
+
+
+def _answer_question(
     question: str,
     limit: int = 5,
     *,
@@ -78,11 +100,12 @@ def answer_question(
     )
 
     # 5. Generate answer.
-    answer = generate_response(prompt)
+    answer = validate_source_references(generate_response(prompt), compressed_chunks)
 
     # 6. Prepare source information.
     sources = [
         {
+            **source_metadata(chunk),
             "document_id": chunk["document_id"],
             "chunk_id": chunk["chunk_id"],
             "score": round(chunk["rrf_score"], 4),

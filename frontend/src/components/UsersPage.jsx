@@ -21,6 +21,8 @@ export default function UsersPage({ isActive, currentUser }) {
   const [error, setError] = useState("");
   const [success, setSuccess] = useState("");
   const [search, setSearch] = useState("");
+  const [roleFilter, setRoleFilter] = useState("");
+  const [statusFilter, setStatusFilter] = useState("");
   const [selectedUser, setSelectedUser] = useState(null);
   const [modalType, setModalType] = useState("");
   const [saving, setSaving] = useState(false);
@@ -36,13 +38,13 @@ export default function UsersPage({ isActive, currentUser }) {
     setError("");
 
     try {
-      const [userData, optionData] = await Promise.all([
-        usersAPI.list(),
-        usersAPI.options(),
-      ]);
-
-      setUsers(userData);
-      setOptions(optionData);
+      setUsers(await usersAPI.list());
+      try {
+        setOptions(await usersAPI.options());
+      } catch {
+        setOptions({ roles: [], departments: [] });
+        setError("User accounts loaded, but editing options are unavailable. Refresh to retry.");
+      }
     } catch (err) {
       setError(err.message || "Unable to load users.");
     } finally {
@@ -57,16 +59,19 @@ export default function UsersPage({ isActive, currentUser }) {
   const filteredUsers = useMemo(() => {
     const term = search.trim().toLowerCase();
 
-    if (!term) return users;
-
     return users.filter(
       (user) =>
-        user.full_name.toLowerCase().includes(term) ||
-        user.email.toLowerCase().includes(term) ||
-        user.role.toLowerCase().includes(term) ||
-        (user.department_name || "").toLowerCase().includes(term)
+        (!roleFilter || user.role === roleFilter) &&
+        (!statusFilter || user.is_active === (statusFilter === "active")) &&
+        (!term || [user.full_name, user.email, user.role, user.department_name]
+          .some((value) => (value || "").toLowerCase().includes(term)))
     );
-  }, [users, search]);
+  }, [users, search, roleFilter, statusFilter]);
+
+  const roles = useMemo(
+    () => [...new Set(users.map((user) => user.role).filter(Boolean))].sort(),
+    [users]
+  );
 
   const activeCount = users.filter((user) => user.is_active).length;
   const inactiveCount = users.length - activeCount;
@@ -265,6 +270,7 @@ export default function UsersPage({ isActive, currentUser }) {
             <p>{filteredUsers.length} account(s) found</p>
           </div>
 
+          <div className="users-filters">
           <div className="users-search">
             <Search size={17} />
             <input
@@ -274,6 +280,16 @@ export default function UsersPage({ isActive, currentUser }) {
               aria-label="Search users"
             />
           </div>
+          <select aria-label="Filter by role" value={roleFilter} onChange={(event) => setRoleFilter(event.target.value)}>
+            <option value="">All roles</option>
+            {roles.map((role) => <option key={role} value={role}>{role}</option>)}
+          </select>
+          <select aria-label="Filter by status" value={statusFilter} onChange={(event) => setStatusFilter(event.target.value)}>
+            <option value="">All statuses</option>
+            <option value="active">Active</option>
+            <option value="inactive">Inactive</option>
+          </select>
+          </div>
         </div>
 
         {loading ? (
@@ -281,7 +297,7 @@ export default function UsersPage({ isActive, currentUser }) {
         ) : error && users.length === 0 ? (
           <div className="users-empty">Unable to load user accounts.</div>
         ) : filteredUsers.length === 0 ? (
-          <div className="users-empty">No matching users found.</div>
+          <div className="users-empty">{users.length ? "No matching users found." : "No user accounts yet."}</div>
         ) : (
           <div className="users-table-wrap">
             <table className="users-table">

@@ -1,6 +1,7 @@
 
 import { useCallback, useEffect, useState } from "react";
 import { documentAPI, usersAPI } from "../services/api";
+import { selectedUploadDepartmentId } from "../services/uploadDepartment";
 import "./DocumentsPage.css";
 
 const MAX_FILE_SIZE = 10 * 1024 * 1024;
@@ -116,10 +117,12 @@ function DocumentsPage({ user, isActive }) {
   const handleUpload = async () => {
     if (!selectedFile || !canUpload) return;
 
+    const selectedDepartment = selectedUploadDepartmentId(uploadDepartmentId, departments);
+
     if (
       isAdmin &&
       accessLevel === "department" &&
-      !uploadDepartmentId
+      selectedDepartment === null
     ) {
       setError("Select a department for department-specific documents.");
       return;
@@ -134,7 +137,7 @@ function DocumentsPage({ user, isActive }) {
         selectedFile,
         isAdmin ? accessLevel : "department",
         isAdmin && accessLevel === "department"
-          ? uploadDepartmentId
+          ? selectedDepartment
           : null
       );
 
@@ -315,7 +318,9 @@ function DocumentsPage({ user, isActive }) {
                     disabled={uploading}
                   >
                     <option value="">Select a department</option>
-                    {departments.map((department) => (
+                    {departments.filter((department) =>
+                      Number.isSafeInteger(department.id) && department.id > 0
+                    ).map((department) => (
                       <option key={department.id} value={department.id}>
                         {department.name}
                       </option>
@@ -498,15 +503,19 @@ function DocumentsPage({ user, isActive }) {
                     <td>
                       <span
                         className={`storage-status ${
-                          document.original_exists ? "available" : "missing"
+                          document.original_exists === true ? "available" : "missing"
                         }`}
                         aria-label={
-                          document.original_exists
-                            ? "Original file available"
-                            : "Original file missing"
+                          document.original_exists === null
+                            ? "Storage status unavailable"
+                            : document.original_exists
+                              ? "Original file available"
+                              : "Original file missing"
                         }
                       >
-                        {document.original_exists ? "Available" : "Missing"}
+                        {document.original_exists === null
+                          ? "Unavailable"
+                          : document.original_exists ? "Available" : "Missing"}
                       </span>
                     </td>
 
@@ -521,7 +530,7 @@ function DocumentsPage({ user, isActive }) {
                         >
                           {deletingId === document.document_id
                             ? "Deleting..."
-                            : "Delete"}
+                            : document.status === "deleting" ? "Retry deletion" : "Delete"}
                         </button>
                       </td>
                     )}

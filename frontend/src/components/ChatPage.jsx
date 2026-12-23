@@ -216,11 +216,13 @@ function ChatPage({ isActive }) {
 
                         <span>
                           Access:{" "}
-                          {source.access_level === "company"
+                          {source.access_scope === "company"
                             ? "Company-wide"
-                            : source.department_name
-                              ? `${source.department_name} department`
-                              : "Restricted"}
+                            : source.access_scope === "department"
+                              ? (typeof source.department_name === "string" && source.department_name.trim()
+                                ? `${source.department_name} department`
+                                : "Department-specific")
+                              : "Access information unavailable"}
                         </span>
 
                         <span className="source-id">

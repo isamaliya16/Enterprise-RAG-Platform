@@ -146,6 +146,16 @@ def test_upload_rejects_empty_file(client):
     assert response.json()["detail"] == "Uploaded file is empty."
 
 
+def test_upload_rejects_malformed_pdf(client):
+    response = client.post(
+        "/api/v1/documents/upload",
+        files={"file": ("broken.pdf", b"not a PDF", "application/pdf")},
+    )
+
+    assert response.status_code == 422
+    assert response.json()["detail"] == "The PDF could not be read. Please upload a valid PDF."
+
+
 def test_upload_rejects_file_over_10_mb(client):
     content = b"x" * (documents.MAX_FILE_SIZE + 1)
 
@@ -204,4 +214,4 @@ def test_successful_upload_uses_trusted_department_metadata(
     assert data["total_chunks"] == 1
 
     assert (documents.STORAGE_DIR / data["stored_filename"]).is_file()
-    assert (documents.PROCESSED_DIR / f'{data["document_id"]}.json').is_file()
+    assert not (documents.PROCESSED_DIR / f'{data["document_id"]}.json').exists()
